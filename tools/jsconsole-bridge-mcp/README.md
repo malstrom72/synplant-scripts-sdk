@@ -169,10 +169,10 @@ claude mcp add synplant-bridge -- node C:\ABS\PATH\TO\synplant-scripts-sdk\tools
 
 ### Other MCP clients
 
-`.mcp.json` is Claude Code's convention. The bridge itself is client-agnostic:
-the `request.json` / `response.json` protocol is just files. Point any MCP client
-at `node tools/jsconsole-bridge-mcp/server.js`, or write your own host against
-the file protocol described above.
+`.mcp.json` is Claude Code's convention. Point any other MCP client at
+`node tools/jsconsole-bridge-mcp/server.js`. Every client goes through this
+server: no script, test client or agent reads or writes the bridge folder
+itself. A second writer there makes the server stand down.
 
 ## Usage
 
