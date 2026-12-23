@@ -1518,6 +1518,33 @@ other text unchanged. You may implement an action as:</p>
 <code>enabled(param)</code> and <code>checked(param)</code> functions
 returning booleans.</li>
 </ul>
+<p>The built-in actions’ parameters are in the action blocks of <a
+href="../CushyLint/cushy.schema"><code>CushyLint/cushy.schema</code></a>,
+such as <code>&lt;popup&gt;</code> and <code>&lt;edit&gt;</code>.</p>
+<p>A <code>popup</code> menu’s <code>items</code> can be a GUI variable,
+so a script can build the menu itself. Bind <code>items</code> to a
+function that returns the item list as Numbstrict text: one
+<code>{ caption, action, params }</code> entry per item, <code>-</code>
+for a divider. <a
+href="#composenumbstrict"><code>composeNumbstrict</code></a> with
+<code>brackets</code> set to <code>false</code> writes the entries of an
+array without the outer brackets:</p>
+<pre class="javascript"><code>myScript.recentMenu = function() {
+    var items = [ ];
+    for (var i = 0; i &lt; myScript.recentFiles.length; ++i) {
+        var path = myScript.recentFiles[i];
+        items.push([ splitPath(path)[1], &#39;myScript.openRecent&#39;, path ]);
+    }
+    return &#39;{ { &quot;Clear List&quot;, &quot;myScript.clearRecent&quot; }, -, &#39;
+            + composeNumbstrict(items, false, false) + &#39; }&#39;;
+};</code></pre>
+<pre class="numbstrict"><code>actions: {
+    { &quot;context&quot;, &quot;popup&quot;, { items: myScript.recentMenu } }
+}</code></pre>
+<p><code>myScript.openRecent</code> then receives the path as a quoted
+string; read it with <code>unescape(p)</code>. The example mod <a
+href="../examples/Mods/Favorite%20Button.js"><code>Favorite Button.js</code></a>
+builds its context menu this way.</p>
 <h3 id="script-state-and-undo-sync">Script State and Undo Sync</h3>
 <p>Undo snapshots restore Synplant’s document state, not a running
 script’s JavaScript variables or derived GUI state. If a GUI script

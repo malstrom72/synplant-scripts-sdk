@@ -61,8 +61,10 @@ Three ideas tie the system together:
 
 3. **GUI actions run script code from the UI.** A clicked button or menu item performs an _action_:
    a built-in (`set`, `popup`, `edit`, `reload`, ...) or a JavaScript function you provide
-   (optionally an object with `execute`/`enabled`/`checked`). Actions can also be triggered by
-   `autoexecs`: on open, on close, on a timer, or when a variable changes.
+   (optionally an object with `execute`/`enabled`/`checked`). Each built-in action's parameters are
+   in its block in [`cushy.schema`](../CushyLint/cushy.schema), such as `<popup>` and `<edit>`.
+   Actions can also be triggered by `autoexecs`: on open, on close, on a timer, or when a variable
+   changes.
 
 ### Startup and reload
 

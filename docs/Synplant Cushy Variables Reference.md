@@ -203,9 +203,9 @@ here (`params.*`, `program.*`, `midiConfig.*`, `preferences.*`, `instance.*`, `p
 
 Actions are triggered from `.cushy` views or from a script via
 `performCushyAction(action, paramsText)`. The parameters are given as Numbstrict text. The standard
-actions are listed below; see `CushyLint/cushy.schema` for the generic built-in actions
-(`reload`, `launch`, `set`, `batch`, `switch`, `popup`, `edit`, `hint`, `nop`, …) that apply to all
-views.
+actions are listed below. The generic built-in actions that apply to all views (`reload`, `launch`,
+`set`, `batch`, `switch`, `popup`, `edit`, `hint`, `nop`, …) are described, with their parameters,
+in their blocks in `CushyLint/cushy.schema`, such as `<popup>` and `<edit>`.
 
 > Several of these change or replace the current patch (`initPatch`, `pastePatch`, `randomizePatch`,
 > `switchPatch`, `loadProgramBank`). Trigger them deliberately.

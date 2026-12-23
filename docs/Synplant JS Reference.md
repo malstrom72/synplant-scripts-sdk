@@ -1269,6 +1269,36 @@ quoted string and returns other text unchanged. You may implement an action as:
 -   an object with an `execute(param)` function and optional `enabled(param)` and `checked(param)`
     functions returning booleans.
 
+The built-in actions' parameters are in the action blocks of
+[`CushyLint/cushy.schema`](../CushyLint/cushy.schema), such as `<popup>` and `<edit>`.
+
+A `popup` menu's `items` can be a GUI variable, so a script can build the menu itself. Bind `items`
+to a function that returns the item list as Numbstrict text: one `{ caption, action, params }` entry
+per item, `-` for a divider. [`composeNumbstrict`](#composenumbstrict) with `brackets` set to
+`false` writes the entries of an array without the outer brackets:
+
+```javascript
+myScript.recentMenu = function() {
+    var items = [ ];
+    for (var i = 0; i < myScript.recentFiles.length; ++i) {
+        var path = myScript.recentFiles[i];
+        items.push([ splitPath(path)[1], 'myScript.openRecent', path ]);
+    }
+    return '{ { "Clear List", "myScript.clearRecent" }, -, '
+            + composeNumbstrict(items, false, false) + ' }';
+};
+```
+
+```numbstrict
+actions: {
+    { "context", "popup", { items: myScript.recentMenu } }
+}
+```
+
+`myScript.openRecent` then receives the path as a quoted string; read it with `unescape(p)`.
+The example mod [`Favorite Button.js`](../examples/Mods/Favorite%20Button.js) builds its context menu
+this way.
+
 ### Script State and Undo Sync
 
 Undo snapshots restore Synplant's document state, not a running script's JavaScript variables or
