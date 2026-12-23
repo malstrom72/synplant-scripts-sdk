@@ -1,0 +1,25 @@
+/**
+ * The numbered badge of a layer: a filled disc while the layer sounds, an outline while it is muted or empty.
+ *
+ * @param {string} number   - the layer number (define)
+ * @param {color}  color    - the layer's colour (define)
+ * @param {color}  dimColor - outline and number of a silent layer (define)
+ * @param {number} live     - bind 1 while the layer sounds, else 0
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,24,24
+
+if {$live > 0} [
+	pen none
+	fill $color
+	ELLIPSE 12,12,11
+	font sans-serif size:12 color:#FFFFFF
+	TEXT at:12,16.2 anchor:center $number
+] else:[
+	fill none
+	pen $dimColor width:1.5
+	ELLIPSE 12,12,10.25
+	font sans-serif size:12 color:$dimColor
+	TEXT at:12,16.2 anchor:center $number
+]

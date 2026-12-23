@@ -1,0 +1,19 @@
+/**
+ * A radio button mark: a ring, with a dot when chosen.
+ *
+ * @param {number} on    - 1 or 0
+ * @param {color}  color - ring and dot colour
+ * @param {color}  fill  - colour inside the ring
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,16,16
+
+fill $fill
+pen $color width:1.5
+ELLIPSE 8,8,6.25
+if {$on > 0} [
+	pen none
+	fill $color
+	ELLIPSE 8,8,3.25
+]

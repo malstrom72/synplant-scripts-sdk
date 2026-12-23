@@ -28,9 +28,9 @@ pen $ringColor width:2.5
 ELLIPSE 44,44,40
 
 // L / R labels.
-font sans-serif size:9 color:$dialColor
-TEXT at:31,31 anchor:center L
-TEXT at:57,31 anchor:center R
+font sans-serif size:10 color:$dialColor
+TEXT at:30,30 anchor:center L
+TEXT at:58,30 anchor:center R
 
 // Stems from the hub to each node (transparent = invisible).
 pen $down width:3 caps:round

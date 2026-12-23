@@ -1,0 +1,43 @@
+/**
+ * A ring knob: a track from 7 to 5 o'clock, an arc from `center` to the value, and a pointer mark at the value.
+ *
+ * @param {number} size       - width and height of the view in pixels (define)
+ * @param {number} radius     - radius of the middle of the ring (define)
+ * @param {number} thickness  - width of the ring (define)
+ * @param {number} min        - value at the start of the track (define)
+ * @param {number} max        - value at the end of the track (define)
+ * @param {number} center     - value the arc starts from (define)
+ * @param {color}  trackColor - (define)
+ * @param {color}  arcColor   - (define)
+ * @param {color}  markColor  - (define)
+ * @param {number} value      - bind the knob's variable
+ * @param {number} live       - bind 1 to draw the arc, 0 to leave it out
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,$size,$size
+
+c = {$size / 2}
+
+// Angles are in radians, clockwise from 12 o'clock.
+start = {-0.75 * pi}
+from = {$start + 1.5 * pi * ($center - $min) / ($max - $min)}
+to = {$start + 1.5 * pi * ($value - $min) / ($max - $min)}
+a = {$from < $to ? $from : $to}
+b = {$from < $to ? $to : $from}
+
+fill none
+pen $trackColor width:$thickness
+PATH svg:[M{$c + $radius * sin($start)},{$c - $radius * cos($start)} A$radius,$radius 0 1 1 {$c - $radius * sin($start)},{$c - $radius * cos($start)}]
+
+if {$live > 0} [
+	if {$b - $a > 0.01} [
+		pen $arcColor width:$thickness
+		PATH svg:[M{$c + $radius * sin($a)},{$c - $radius * cos($a)} A$radius,$radius 0 {$b - $a > pi ? 1 : 0} 1 {$c + $radius * sin($b)},{$c - $radius * cos($b)}]
+	]
+]
+
+inner = {$radius - $thickness / 2 - 2.5}
+outer = {$radius + $thickness / 2 + 0.5}
+pen $markColor width:2.5 caps:round
+PATH svg:[M{$c + $inner * sin($to)},{$c - $inner * cos($to)} L{$c + $outer * sin($to)},{$c - $outer * cos($to)}]

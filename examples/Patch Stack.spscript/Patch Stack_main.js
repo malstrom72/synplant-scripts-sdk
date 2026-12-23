@@ -211,9 +211,12 @@ if (!this.patchStack) {
 		var sourceWetAmount = sourceGenome.rvb_mix;
 		if (sourceEffect >= 0) { sourceWetAmount = scale(sourceEffect, 0, 1, sourceWetAmount, 1); }
 		else { sourceWetAmount = scale(sourceEffect, 0, -1, sourceWetAmount, 0); }
+		// At either end of the target's effect range the mix gene has no influence, so the source's amount is kept.
 		var targetEffect = targetPatch.control.effect * 2 - 1;
-		if (targetEffect >= 0) { sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1); }
-		else { sourceWetAmount = sourceWetAmount / (1 + targetEffect); }
+		if (1 - Math.abs(targetEffect) >= 1e-6) {
+			if (targetEffect >= 0) { sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1); }
+			else { sourceWetAmount = sourceWetAmount / (1 + targetEffect); }
+		}
 		sourceGenome.rvb_mix = clamp(sourceWetAmount, 0, 1);
 
 		var explicit = [];
@@ -249,6 +252,24 @@ if (!this.patchStack) {
 		paths.sort();
 		return paths;
 	}
+	// Every patch below a folder, at any depth.
+	function listPatchesDeep(folder) {
+		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? '' : DIR_SLASH);
+		var paths = listPatches(folder);
+		var folders = dir(folder, '/');
+		for (var i = 0; i < folders.length; ++i) {
+			paths = paths.concat(listPatchesDeep(folder + slash + folders[i].name));
+		}
+		return paths;
+	}
+	// The factory patches, or none when they are not installed.
+	function listFactoryPatches() {
+		try {
+			return listPatchesDeep(DIRS.PATCHES + 'Synplant Patches');
+		} catch (e) {
+			return [];
+		}
+	}
 
 	function loadIntoSlot(index, path) {
 		var text = load(path);
@@ -264,13 +285,17 @@ if (!this.patchStack) {
 		return true;
 	}
 
+	// A layer is live while it holds a patch and is not muted.
+	function isLive(index) { return !!(me.slots[index].patch && me.slots[index].enabled); }
 	function activeIndices() {
 		var a = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) {
-			if (me.slots[i].patch && me.slots[i].enabled) { a.push(i); }
+			if (isLive(i)) { a.push(i); }
 		}
 		return a;
 	}
+	// The layer the stack is built around: the chosen main layer while it is live, else the first live one.
+	function centerIndexOf(active) { return isLive(me.mainIndex) ? me.mainIndex : active[0]; }
 	function spreadToAdjPan(value) {
 		return clamp(value, 0, 1) * 0.5;
 	}
@@ -322,7 +347,7 @@ if (!this.patchStack) {
 		var picks = [], seen = {};
 		for (var i = 0; i < SLOT_COUNT; ++i) {
 			var slot = me.slots[i];
-			if (!(slot.patch && slot.enabled)) { continue; }
+			if (!isLive(i)) { continue; }
 			var w = firstNameWord(slot.name);
 			if (w !== '' && !seen[w.toLowerCase()]) { seen[w.toLowerCase()] = 1; picks.push(w); }
 		}
@@ -331,19 +356,37 @@ if (!this.patchStack) {
 
 	// --- build / live write -------------------------------------------------------------------
 
+	function hasPatches() {
+		for (var i = 0; i < SLOT_COUNT; ++i) {
+			if (me.slots[i].patch) { return true; }
+		}
+		return false;
+	}
+
 	function buildStack() {
+		var b;
 		for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i].branchIndex = -1; }
 		var active = activeIndices();
-		if (active.length === 0) { me.current = null; return; }
+		// With no live layer the stack this panel wrote stays, with every layer off, so that the patch goes silent
+		// when its last layer is muted or cleared.
+		if (active.length === 0) {
+			if (me.current) {
+				for (b = 0; b < BRANCH_COUNT; ++b) { me.current.layers[b].enabled = 0; }
+				me.current.name = coinName();
+			}
+			return;
+		}
 
-		var centerIndex = (me.slots[me.mainIndex].patch && me.slots[me.mainIndex].enabled) ? me.mainIndex : active[0];
+		// A main layer that was cleared hands the role over for good to the layer that takes its place.
+		if (!me.slots[me.mainIndex].patch) { me.mainIndex = active[0]; }
+		var centerIndex = centerIndexOf(active);
 		var base = clonePatch(me.slots[centerIndex].patch);
 		base.control.bulbMode = paramValue('bulbMode', 'layered');
 		base.control.wheelTarget = paramValue('wheelTarget', 'growth -');
 		base.control.atonality = detuneToAtonality(me.detune);
 		base.control.rotation = 0.0;
 		base.genome.adj_pan = spreadToAdjPan(me.spread);
-		for (var b = 0; b < BRANCH_COUNT; ++b) { base.layers[b].enabled = 0; }
+		for (b = 0; b < BRANCH_COUNT; ++b) { base.layers[b].enabled = 0; }
 
 		var pos = computePlacement(active, centerIndex);
 		var pitchSpreadSemis = detunePitchSpreadSemis(me.detune);
@@ -396,6 +439,7 @@ if (!this.patchStack) {
 		me.stackPatchId = snap.stackPatchId;
 		me.stackSeedId = snap.stackSeedId;
 		buildStack();
+		releaseEmptyStack();
 	}
 	// Memoize the current slot model under a written identity, evicting the oldest when the map is full.
 	function recordHistory(id) {
@@ -407,20 +451,54 @@ if (!this.patchStack) {
 		}
 	}
 
+	function forgetHistory(id) {
+		if (me.history[id] === undefined) { return; }
+		delete me.history[id];
+		for (var i = me.historyOrder.length; --i >= 0;) {
+			if (me.historyOrder[i] === id) { me.historyOrder.splice(i, 1); break; }
+		}
+	}
+
+	// Undo and redo can only return to a patch that was live when an undo step was saved or when undo was
+	// pressed. liveIsKept is true while the live patch may be such a patch: an undo step was saved, or the host
+	// brought the patch back, since the last write.
+	var liveIsKept = true;
+	function checkpoint(description) { saveUndo(translate(description)); liveIsKept = true; }
+
 	// Write the current stack to the live patch in place (stable id => smooth, no retrigger).
 	// setElement copies our object into the engine, so me.current stays ours.
+	// A write of a knob drag after its first replaces a patch that undo cannot return to, so that patch's
+	// snapshot is dropped and a long drag cannot push the patch from before the drag out of the history.
 	function writeLive() {
 		if (me.current) {
+			if (!liveIsKept) { forgetHistory(me.livePatchId); }
 			me.current.modified = true;
 			me.livePatchId = setElement('patch', me.current);
 			me.lastPatchId = me.livePatchId;
 			me.outOfSync = false;
 			recordHistory(me.livePatchId);
+			liveIsKept = false;
 		}
 	}
 
+	// With every layer cleared there is no stack to own: the silent patch is written, then let go, so that a
+	// patch the user loads next is not reported as out of sync.
+	function releaseEmptyStack() {
+		if (!hasPatches()) { me.current = null; }
+	}
+
 	// One undo step + rebuild + live write, for discrete structural edits.
-	function commit(description) { saveUndo(translate(description)); buildStack(); writeLive(); }
+	function commit(description) {
+		checkpoint(description);
+		buildStack();
+		writeLive();
+		releaseEmptyStack();
+	}
+
+	// Saves one undo step for each drag of a knob: `knob` is the GUI variable, whose touch clears savedUndo.
+	function beginKnobWrite(knob, description) {
+		if (!knob.savedUndo) { checkpoint(description); knob.savedUndo = true; }
+	}
 
 	// --- variable setters ---------------------------------------------------------------------
 	// Setters normalize GUI input into persistent state, then either patch the live stack directly or
@@ -467,17 +545,11 @@ if (!this.patchStack) {
 	// undo checkpoint per gesture (touch resets the flag at gesture start) then writes the live patch.
 	var LevelVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
 		get: function () { return me.slots[this.i].level; },
-		set: function (v) {
-			if (!this.savedUndo) { saveUndo(translate('Patch Stack: layer level')); this.savedUndo = true; }
-			setLevel(this.i, v);
-		},
+		set: function (v) { beginKnobWrite(this, 'Patch Stack: layer level'); setLevel(this.i, v); },
 		touch: function () { this.savedUndo = false; } });
 	var TransposeVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
 		get: function () { return me.slots[this.i].transpose; },
-		set: function (v) {
-			if (!this.savedUndo) { saveUndo(translate('Patch Stack: transpose')); this.savedUndo = true; }
-			setTranspose(this.i, v);
-		},
+		set: function (v) { beginKnobWrite(this, 'Patch Stack: transpose'); setTranspose(this.i, v); },
 		touch: function () { this.savedUndo = false; } });
 	var TransposeTextVar = createClass({ constructor: function (i) { this.i = i; },
 		get: function () { var t = me.slots[this.i].transpose; return (t > 0 ? '+' + t : '' + t) + ' st'; },
@@ -486,12 +558,38 @@ if (!this.patchStack) {
 		// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
 		get: function () { return Math.round((+me.slots[this.i].level) * 100) + '%'; },
 		set: function () {} });
+	// A patch name such as "Air Accordian (#slow #pad) [Solar Fields]" is shown as its title, without the tags,
+	// and its author. The views poll these texts, so each layer keeps its split until the name changes.
+	var labels = [];
+	function labelOf(index) {
+		var name = me.slots[index].name;
+		if (!labels[index] || labels[index].name !== name) {
+			var author = /\[([^\]]*)\]\s*$/.exec(name);
+			var title = name.replace(/\([^)]*#[^)]*\)/g, ' ').replace(/\[[^\]]*\]\s*$/, '')
+					.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+			labels[index] = { name: name, title: (title !== '' ? title : name), author: (author ? author[1] : '') };
+		}
+		return labels[index];
+	}
 	var NameVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return (me.slots[this.i].name !== '') ? me.slots[this.i].name : '(empty)'; },
+		get: function () { return me.slots[this.i].patch ? labelOf(this.i).title : 'Empty'; },
+		set: function () {} });
+	var AuthorVar = createClass({ constructor: function (i) { this.i = i; },
+		get: function () { return me.slots[this.i].patch ? labelOf(this.i).author : ''; },
+		set: function () {} });
+	// "1" while the layer is live, for the drawings, and "true" while it is not, for the veil that dims it.
+	var LiveVar = createClass({ constructor: function (i) { this.i = i; },
+		get: function () { return isLive(this.i) ? '1' : '0'; },
+		set: function () {} });
+	var DimmedVar = createClass({ constructor: function (i) { this.i = i; },
+		get: function () { return isLive(this.i) ? 'false' : 'true'; },
+		set: function () {} });
+	var AnyLiveVar = createClass({
+		get: function () { return (activeIndices().length > 0) ? '1' : '0'; },
 		set: function () {} });
 	var PositionVar = createClass({ constructor: function (i) { this.i = i; },
 		get: function () {
-			if (!me.slots[this.i].patch) { return '(empty)'; }
+			if (!me.slots[this.i].patch) { return 'Open a patch or roll the dice'; }
 			if (!me.slots[this.i].enabled) { return 'muted'; }
 			var bi = me.slots[this.i].branchIndex;
 			if (bi === CENTER_BRANCH) { return 'center'; }
@@ -502,19 +600,13 @@ if (!this.patchStack) {
 		set: function () {} });
 	var SpreadVar = createClass({ constructor: function () { this.savedUndo = false; },
 		get: function () { return me.spread; },
-		set: function (v) {
-			if (!this.savedUndo) { saveUndo(translate('Patch Stack: spread')); this.savedUndo = true; }
-			setSpread(v);
-		},
+		set: function (v) { beginKnobWrite(this, 'Patch Stack: spread'); setSpread(v); },
 		touch: function () { this.savedUndo = false; } });
 	var DetuneVar = createClass({ constructor: function () { this.savedUndo = false; },
 		get: function () { return me.detune; },
-		set: function (v) {
-			if (!this.savedUndo) { saveUndo(translate('Patch Stack: detune')); this.savedUndo = true; }
-			setDetune(v);
-		},
+		set: function (v) { beginKnobWrite(this, 'Patch Stack: detune'); setDetune(v); },
 		touch: function () { this.savedUndo = false; } });
-	// Read-only % readouts for the global knobs, so they match the slot knobs' "level 50%" feedback.
+	// Read-only % readouts for the global knobs, so they match the layer knobs' readouts.
 	// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
 	var SpreadTextVar = createClass({ get: function () { return Math.round((+me.spread) * 100) + '%'; }, set: function () {} });
 	var DetuneTextVar = createClass({ get: function () { return Math.round((+me.detune) * 100) + '%'; }, set: function () {} });
@@ -529,7 +621,7 @@ if (!this.patchStack) {
 	function slotAtBranch(branch) {
 		for (var i = 0; i < SLOT_COUNT; i++) {
 			var slot = me.slots[i];
-			if (slot.patch && slot.enabled && slot.branchIndex === branch) { return i; }
+			if (isLive(i) && slot.branchIndex === branch) { return i; }
 		}
 		return -1;
 	}
@@ -579,6 +671,7 @@ if (!this.patchStack) {
 			var id = getElementId('patch');
 			if (id === me.lastPatchId) { return; }
 			me.lastPatchId = id;
+			liveIsKept = true;
 			if (me.current && id === me.livePatchId) {
 				me.outOfSync = false;
 				return;
@@ -586,7 +679,7 @@ if (!this.patchStack) {
 			// Host undo/redo restore the exact identity we wrote (not a fresh id), so any identity in our
 			// history is a state this panel authored: restore its slot model and follow the patch instead of
 			// detaching. Only identities we never wrote (main-UI edit, external load) fall through to below.
-			if (me.current && me.history[id] !== undefined) {
+			if (me.history[id] !== undefined) {
 				restoreState(me.history[id]);
 				me.livePatchId = id;
 				me.outOfSync = false;
@@ -619,33 +712,50 @@ if (!this.patchStack) {
 			var next = (cur + delta + list.length) % list.length;
 			if (loadIntoSlot(index, list[next])) { commit('Patch Stack: change layer'); }
 		},
-		slotPrev: function (params) { me.slotStep(+params, -1); },
-		slotNext: function (params) { me.slotStep(+params, +1); },
+		// Stepping needs the folder of the layer's patch; clearing needs a patch.
+		slotPrev: {
+			execute: function (params) { me.slotStep(+params, -1); },
+			enabled: function (params) { return !!me.slots[+params].dir; }
+		},
+		slotNext: {
+			execute: function (params) { me.slotStep(+params, +1); },
+			enabled: function (params) { return !!me.slots[+params].dir; }
+		},
+		// Picks from the folder of the layer's patch, or from all factory patches when the layer is empty.
 		slotRandom: function (params) {
 			var i = +params;
-			var list = listPatches(me.slots[i].dir || (DIRS.PATCHES + 'Synplant Patches' + DIR_SLASH + 'All'));
-			if (list.length === 0) { return; }
+			var list = me.slots[i].dir ? listPatches(me.slots[i].dir) : listFactoryPatches();
+			if (list.length === 0) {
+				display(translate('Found no patches to pick from. Open a patch with the folder button instead.'));
+				return;
+			}
 			if (loadIntoSlot(i, list[random.integer(list.length)])) { commit('Patch Stack: random layer'); }
 		},
-		slotClear: function (params) { me.slots[+params] = freshSlot(); commit('Patch Stack: clear layer'); },
+		slotClear: {
+			execute: function (params) { me.slots[+params] = freshSlot(); commit('Patch Stack: clear layer'); },
+			enabled: function (params) { return !!me.slots[+params].patch; }
+		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
 		// re-taking ownership. writeLive stamps lastPatchId and clears outOfSync, so the overlay drops and
 		// editing resumes. With no active layers there is nothing to push, so just clear the flag.
 		reapply: function () {
 			if (activeIndices().length === 0) { me.outOfSync = false; return; }
-			saveUndo(translate('Patch Stack: re-apply stack'));
+			checkpoint('Patch Stack: re-apply stack');
 			buildStack();
 			writeLive();
 		},
 
 		slotEnable: {
 			execute: function (params) { setEnabled(+params, me.slots[+params].enabled ? 0 : 1); },
-			checked: function (params) { return me.slots[+params].enabled; }
+			checked: function (params) { return me.slots[+params].enabled; },
+			enabled: function (params) { return !!me.slots[+params].patch; }
 		},
+		// Only a live layer can be the main one, and the mark shows the layer the stack is built around.
 		slotMain: {
 			execute: function (params) { setMainIndex(+params, 1); },
-			checked: function (params) { return me.mainIndex === +params; }
+			checked: function (params) { return centerIndexOf(activeIndices()) === +params; },
+			enabled: function (params) { return isLive(+params); }
 		},
 
 		levels: [ new LevelVar(0), new LevelVar(1), new LevelVar(2) ],
@@ -653,6 +763,10 @@ if (!this.patchStack) {
 		transposes: [ new TransposeVar(0), new TransposeVar(1), new TransposeVar(2) ],
 		transposeTexts: [ new TransposeTextVar(0), new TransposeTextVar(1), new TransposeTextVar(2) ],
 		names: [ new NameVar(0), new NameVar(1), new NameVar(2) ],
+		authors: [ new AuthorVar(0), new AuthorVar(1), new AuthorVar(2) ],
+		lives: [ new LiveVar(0), new LiveVar(1), new LiveVar(2) ],
+		dimmed: [ new DimmedVar(0), new DimmedVar(1), new DimmedVar(2) ],
+		anyLive: new AnyLiveVar(),
 		positions: [ new PositionVar(0), new PositionVar(1), new PositionVar(2) ],
 		spreadKnob: new SpreadVar(),
 		detuneKnob: new DetuneVar(),
