@@ -624,7 +624,7 @@ if (!this.patchStack) {
 		set: function () {} });
 	var SpreadVar = createClass({ constructor: function () { this.savedUndo = false; },
 		get: function () { return me.spread; },
-		set: function (v) { beginKnobWrite(this, 'Patch Stack: spread'); setSpread(v); },
+		set: function (v) { beginKnobWrite(this, 'Patch Stack: pan'); setSpread(v); },
 		touch: function () { this.savedUndo = false; } });
 	var DetuneVar = createClass({ constructor: function () { this.savedUndo = false; },
 		get: function () { return me.detune; },

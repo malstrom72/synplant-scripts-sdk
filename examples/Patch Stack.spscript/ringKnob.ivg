@@ -10,6 +10,7 @@
  * @param {number} center     - value the arc starts from (define)
  * @param {number} textSize   - size of the value text (define)
  * @param {string} label      - one word below the ring (define)
+ * @param {number} labelSize  - size of the label text (define)
  * @param {color}  trackColor - (define)
  * @param {color}  arcColor   - arc and handle outline (define)
  * @param {color}  textColor  - value text (define)
@@ -55,5 +56,5 @@ ELLIPSE {$c + $radius * sin($to)},{$c - $radius * cos($to)},{$thickness / 2 + 1.
 
 font sans-serif size:$textSize color:$valueColor
 TEXT at:$c,{$c + $textSize * 0.36} anchor:center $text
-font sans-serif size:9 color:$wordColor tracking:0.12
-TEXT at:$c,{$size + 12} anchor:center $label
+font sans-serif size:$labelSize color:$wordColor tracking:0.12
+TEXT at:$c,{$size + 3 + $labelSize} anchor:center $label

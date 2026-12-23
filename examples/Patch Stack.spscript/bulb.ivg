@@ -1,7 +1,8 @@
 /**
- * The stereo field as a dial: each sounding layer is a numbered node on a stem from the hub, at the bottom
- * (centre), left or right. A position without a layer gets a transparent colour and the number 0, so that its
- * stem, node and number are not seen. The image is 4 pixels higher than the dial, for its shadow.
+ * The stereo field as a dial: each sounding layer is a numbered node on a branch that grows straight from the
+ * seed in the middle: down (centre), left or right. A position without a layer gets a transparent colour and
+ * the number 0, so that its branch, node and number are not seen. The image is 4 pixels higher than the dial,
+ * for its shadow.
  *
  * @param {color}  discColor  - middle of the dial face (define)
  * @param {color}  edgeColor  - rim of the dial face (define)
@@ -21,41 +22,48 @@ bounds 0,0,96,100
 
 pen none
 context [
-	fill $shadow opacity:0.12
-	ELLIPSE 48,50,46
+	fill $shadow opacity:0.14
+	ELLIPSE 48,50.5,46
 ]
-fill gradient:[radial 48,40,52 from:$discColor to:$edgeColor]
-ELLIPSE 48,48,44.5
+fill gradient:[radial 48,38,56 from:$discColor to:$edgeColor]
+ELLIPSE 48,48,45
 fill none
-pen $ringColor width:2.5
-ELLIPSE 48,48,44
+pen $ringColor width:1.5
+ELLIPSE 48,48,44.75
 
-font sans-serif size:10 color:$dialColor
-TEXT at:33,33 anchor:center L
-TEXT at:63,33 anchor:center R
+font sans-serif size:9 color:$dialColor tracking:0.05
+TEXT at:20,31 anchor:center L
+TEXT at:76,31 anchor:center R
 
-pen $down width:3 caps:round
-PATH svg:[M48,50 L48,76]
-pen $left width:3 caps:round
-PATH svg:[M48,50 L18,50]
-pen $right width:3 caps:round
-PATH svg:[M48,50 L78,50]
+pen $down width:2 caps:round
+PATH svg:[M48,47 L48,74]
+pen $left width:2 caps:round
+PATH svg:[M48,47 L20,47]
+pen $right width:2 caps:round
+PATH svg:[M48,47 L76,47]
 
-// The hub, a seed.
+// The seed.
 pen none
-fill #7A4E3B
-ELLIPSE 48,50,4.5
-fill #A9714F
-ELLIPSE 46.6,48.6,1.5
+fill #C89A7B
+ELLIPSE 48,47,3
 
+// A soft halo behind each node.
+context [
+	fill $down opacity:0.22
+	ELLIPSE 48,74,9.5
+	fill $left
+	ELLIPSE 20,47,9.5
+	fill $right
+	ELLIPSE 76,47,9.5
+]
 fill $down
-ELLIPSE 48,76,7
+ELLIPSE 48,74,6.5
 fill $left
-ELLIPSE 18,50,7
+ELLIPSE 20,47,6.5
 fill $right
-ELLIPSE 78,50,7
+ELLIPSE 76,47,6.5
 
-font sans-serif size:10 color:#FFFFFF
-if {$down_n > 0} [ TEXT at:48,79.6 anchor:center $down_n ]
-if {$left_n > 0} [ TEXT at:18,53.6 anchor:center $left_n ]
-if {$right_n > 0} [ TEXT at:78,53.6 anchor:center $right_n ]
+font sans-serif size:9.5 color:#FFFFFF
+if {$down_n > 0} [ TEXT at:48,77.4 anchor:center $down_n ]
+if {$left_n > 0} [ TEXT at:20,50.4 anchor:center $left_n ]
+if {$right_n > 0} [ TEXT at:76,50.4 anchor:center $right_n ]
