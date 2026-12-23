@@ -3,10 +3,10 @@
 @define scriptRoot=Patch Stack.spscript
 @define scriptName=Patch Stack
 @define windowWidth=440
-@define windowHeight=468
+@define windowHeight=440
 // The area inside the window frame and below its title.
 @define contentWidth=436
-@define contentHeight=442
+@define contentHeight=414
 
 // Petrol palette
 @define backgroundColor=#9BBFB7
@@ -93,11 +93,6 @@ autoexecs: {
 
 @begin tag(on, colorName, textName)
 	{ ivgFile: "@scriptRoot/tag", defines: { "label": "MAIN", "on": "@on", "color": "@(@colorName)", "textColor": "@(@textName)" } }
-@end
-
-// The background of a pill-shaped button with its label.
-@begin pill(w, label, fillName, lineName, textName)
-	{ ivgFile: "@scriptRoot/pill", defines: { "w": "@w", "label": "@label", "fill": "@(@fillName)", "line": "@(@lineName)", "textColor": "@(@textName)" } }
 @end
 
 // One of the four joined buttons that choose a layer's patch.
@@ -225,6 +220,19 @@ autoexecs: {
 				font: @authorFont
 				text: "[var]@script.authors.@i[/var]"
 			}
+			// A click on the name opens the layer's patch menu.
+			{
+				type: "click"
+				bounds: { @textX, 8, @textRight - @textX, 38 }
+				action: "popup"
+				mask: "press"
+				params: {
+					shortcuts: false
+					metaExpandCaptions: false
+					items: @script.nameMenus.@i
+				}
+				hint: "Click to choose a patch for this layer"
+			}
 			// A veil of the card colour dims the texts of a layer that is muted or empty.
 			{
 				type: "group"
@@ -298,22 +306,6 @@ autoexecs: {
 	@slot(0, 1, layer1Color)
 	@slot(1, 2, layer2Color)
 	@slot(2, 3, layer3Color)
-	// While the panel is empty, the first layer offers the patch that is loaded in Synplant.
-	{
-		type: "group"
-		visibility: @script.useCurrentVisible
-		views: {
-			{
-				type: "button"
-				bounds: { @margin + @textRight - 124, @cardsTop + 10, 124, 20 }
-				action: "@script.useCurrent"
-				hint: "Start a stack from the patch that is loaded in Synplant"
-				mask: "click"
-				standard: { image: @pill(124, USE CURRENT PATCH, buttonFillColor, buttonFrameColor, mutedTextColor) }
-				down: { image: @pill(124, USE CURRENT PATCH, buttonDownFillColor, buttonFrameColor, textColor) }
-			}
-		}
-	}
 	{
 		type: "group"
 		visibility: @script.linkedVisible
@@ -344,16 +336,6 @@ autoexecs: {
 		}
 	}
 	@ringKnob(310, @globalsTop + 16, 60, 25, 5, 13, 11, globalTrackColor, accentColor, globalLabelColor, globalDimColor, @script.detuneKnob, @script.detuneText, @script.anyLive, 0.0, 1.0, 0.0, 0.0, DETUNE, Detune)
-	{
-		type: "button"
-		bounds: { (@contentWidth - 116) / 2, @globalsTop + 104, 116, 20 }
-		action: "@script.normalize"
-		hint: "Normalize volume: bring the stack as it stands, level knobs included, to 0 dB"
-		mask: "click"
-		standard: { image: @pill(116, NORMALIZE VOL, cardColor, globalDimColor, globalLabelColor) }
-		down: { image: @pill(116, NORMALIZE VOL, buttonDownFillColor, globalDimColor, globalLabelColor) }
-		disabled: { image: @pill(116, NORMALIZE VOL, backgroundColor, globalTrackColor, globalDimColor) }
-	}
 	// Out-of-sync overlay: shown when the live patch was changed outside the panel. The translucent
 	// scrim greys the whole window, the full-bounds nop `click` view swallows every click so the locked
 	// controls beneath can't clobber the live patch, and the notice card with its two buttons sits on top.

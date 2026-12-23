@@ -27,13 +27,16 @@ if (!this.patchStack) {
 		// layer keeps its own mute, level and transpose.
 		linked: false,
 		outputTrim: 0, // dB that the stack is turned up or down, see the loudness section
-		// What the user changed on top of that, in dB: userLevel behind the soft clipper, by the Normalize button
-		// or by Synplant's Normalize Volume, and userDrive ahead of it, by Synplant's volume slider.
+		// What the user changed on top of that, in dB: userLevel behind the soft clipper, by Synplant's Normalize
+		// Volume, and userDrive ahead of it, by Synplant's volume slider.
 		userLevel: 0,
 		userDrive: 0,
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
+		// True while the stack was made from the patch that was loaded when the panel opened and has not been
+		// written: Synplant still holds that patch as it was, and the first edit writes the stack.
+		borrowed: false,
 		stackPatchId: null, // stable across the session so knob/level edits smooth instead of retriggering
 		stackSeedId: null,
 		lastPatchId: 0,
@@ -68,6 +71,7 @@ if (!this.patchStack) {
 	if (me.linked === undefined) { me.linked = false; }
 	if (me.outputTrim === undefined) { me.outputTrim = 0; }
 	if (me.userLevel === undefined) { me.userLevel = 0; }
+	if (me.borrowed === undefined) { me.borrowed = false; }
 	if (me.userDrive === undefined) { me.userDrive = 0; }
 	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
 	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
@@ -291,6 +295,68 @@ if (!this.patchStack) {
 		return (all.length > 0 ? all : tryList(listPatchesDeep, root));
 	}
 
+	// --- patch menu ---------------------------------------------------------------------------
+	// A click on a layer's name opens a menu: the patches in the folder of the layer's patch, then the factory
+	// patches, then the file browser. A layer without a folder gets the factory patches at once. A folder is an
+	// item that opens a menu of its own in place of the first. Each patch item carries the layer and the path in
+	// one text, "<layer>:<path>". MENU_LIMIT keeps one menu within what the host can show.
+	var MENU_LIMIT = 400, MENU_DEPTH = 3;
+	var MENU_OPTIONS = { shortcuts: false, metaExpandCaptions: false };
+	function byName(a, b) { return a.name.toUpperCase().localeCompare(b.name.toUpperCase()); }
+	function menuEntries(index, folder, depth) {
+		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? '' : DIR_SLASH);
+		var entries = [], i;
+		if (depth > 0) {
+			var folders = dir(folder, '/');
+			folders.sort(byName);
+			for (i = 0; i < folders.length; ++i) {
+				var items = menuEntries(index, folder + slash + folders[i].name, depth - 1);
+				if (items.length > 0) {
+					entries.push([ folders[i].name, 'popup', Object.assign({ items: items }, MENU_OPTIONS) ]);
+				}
+			}
+		}
+		var paths = listPatches(folder);
+		for (i = 0; i < paths.length && i < MENU_LIMIT; ++i) {
+			entries.push([ splitPath(paths[i])[1], 'patchStack.slotPick', index + ':' + paths[i] ]);
+		}
+		return entries;
+	}
+	// The factory folder, or the one folder in it when that is all it holds, as Synplant 2 installs it.
+	function factoryEntries(index) {
+		var folder = DIRS.PATCHES + 'Synplant Patches';
+		var folders = dir(folder, '/');
+		if (folders.length === 1 && listPatches(folder).length === 0) { folder += DIR_SLASH + folders[0].name; }
+		return menuEntries(index, folder, MENU_DEPTH);
+	}
+	function patchMenu(index) {
+		function attempt(list, a, b, c) {
+			try {
+				return list(a, b, c);
+			} catch (e) {
+				return [];
+			}
+		}
+		var folder = me.slots[index].dir;
+		var own = (folder ? attempt(menuEntries, index, folder, 0) : []);
+		var factory = attempt(factoryEntries, index);
+		var groups = [];
+		if (own.length > 0) { groups.push(composeNumbstrict(own, false, false)); }
+		if (factory.length > 0) {
+			groups.push(own.length === 0 ? composeNumbstrict(factory, false, false)
+					: composeNumbstrict([ [ translate('Factory Patches'), 'popup',
+					Object.assign({ items: factory }, MENU_OPTIONS) ] ], false, false));
+		}
+		groups.push('{ ' + composeNumbstrict(translate('Open Patch...')) + ', "patchStack.slotOpen", ' + index + ' }');
+		return '{ ' + groups.join(', -, ') + ' }';
+	}
+	// The layer and the path of a patch item. The host hands an item's text over in quotes.
+	function pickOf(params) {
+		var text = unescape(params);
+		var colon = text.indexOf(':');
+		return { index: +text.substring(0, colon), path: text.substring(colon + 1) };
+	}
+
 	// Gives the other layers the patch of this one. buildStack clones a layer's patch before changing it, so the
 	// layers can share one patch object.
 	function copySourceToOthers(index) {
@@ -430,10 +496,8 @@ if (!this.patchStack) {
 	// in dB. Both belong to the slot model, so that a rebuild that does not measure, as for a knob drag, gives
 	// the same patch.
 	//
-	// On top of that come me.userLevel and me.userDrive, which are never measured away. The Normalize button
-	// measures the whole stack as it stands, knobs included, and sets userLevel so that it comes to 0 dB. A
-	// change of the master volume or the clip gene from outside the panel is taken over as these two, see
-	// adoptOutsideLevel.
+	// On top of that come me.userLevel and me.userDrive, which are never measured away. A change of the master
+	// volume or the clip gene from outside the panel is taken over as these two, see adoptOutsideLevel.
 	var BRANCH_VOLUME_DB = 40;                   // the span of a branch volume of 0 to 1
 	var MATCH_ROUNDS = 4;
 	var MATCH_TOLERANCE_DB = 0.2;
@@ -578,6 +642,23 @@ if (!this.patchStack) {
 		me.userDrive = 0;
 		if (me.linked) { copySourceToOthers(0); }
 	}
+	// A panel without a stack of its own shows the patch that is loaded in Synplant.
+	function followsLive() { return me.borrowed || (!me.current && !hasPatches()); }
+	// Shows the patch that is loaded in Synplant as the first layer without changing it: the stack is built and
+	// measured, and it is remembered under the identity of the loaded patch, so that undoing the first edit
+	// comes back here. A loaded patch that was shown before needs no memory: coming back to it shows it again.
+	function borrowLivePatch() {
+		var id = getElementId('patch');
+		if (me.borrowed) { forgetHistory(me.livePatchId); }
+		takeLivePatch();
+		buildStack(true);
+		me.borrowed = true;
+		me.livePatchId = id;
+		me.lastPatchId = id;
+		me.outOfSync = false;
+		recordHistory(id);
+		liveIsKept = true;
+	}
 
 	// `measure` is true for an edit that changes which patches sound. A knob drag and a restored model reuse
 	// the last measurement.
@@ -653,7 +734,7 @@ if (!this.patchStack) {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
 		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, outputTrim: me.outputTrim,
-			userLevel: me.userLevel, userDrive: me.userDrive,
+			userLevel: me.userLevel, userDrive: me.userDrive, borrowed: me.borrowed,
 			spread: me.spread, detune: me.detune,
 			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId };
 	}
@@ -666,6 +747,7 @@ if (!this.patchStack) {
 		me.outputTrim = snap.outputTrim || 0;
 		me.userLevel = snap.userLevel || 0;
 		me.userDrive = snap.userDrive || 0;
+		me.borrowed = !!snap.borrowed;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
@@ -705,6 +787,7 @@ if (!this.patchStack) {
 		if (me.current) {
 			if (!liveIsKept) { forgetHistory(me.livePatchId); }
 			me.current.modified = true;
+			me.borrowed = false;
 			me.livePatchId = setElement('patch', me.current);
 			me.lastPatchId = me.livePatchId;
 			me.outOfSync = false;
@@ -718,6 +801,7 @@ if (!this.patchStack) {
 	function releaseEmptyStack() {
 		if (!hasPatches()) {
 			me.current = null;
+			me.borrowed = false;
 			me.userLevel = 0;
 			me.userDrive = 0;
 		}
@@ -877,9 +961,9 @@ if (!this.patchStack) {
 	var OutOfSyncVar = createClass({
 		get: function () { return me.outOfSync ? 'true' : 'false'; },
 		set: function () {} });
-	// Shows the "Use current patch" button of the first layer while the panel is empty.
-	var UseCurrentVar = createClass({
-		get: function () { return (!me.outOfSync && !hasPatches() && canTakeLive()) ? 'true' : 'false'; },
+
+	var NameMenuVar = createClass({ constructor: function (i) { this.i = i; },
+		get: function () { return patchMenu(this.i); },
 		set: function () {} });
 
 	// --- first-use rights notice --------------------------------------------------------------
@@ -898,12 +982,15 @@ if (!this.patchStack) {
 
 	Object.assign(me, {
 		// Opening must not clobber the live patch; the first edit writes it. On first-ever use, show the
-		// one-time derivative-works notice (persisted app-wide, so once, not per session).
+		// one-time derivative-works notice (persisted app-wide, so once, not per session). A panel that opens
+		// without a stack of its own shows the loaded patch as its first layer.
 		initGUI: function (params) {
 			if (getCushyVariable(NOTICE_PREF_KEY) !== 'true') {
 				display(NOTICE_TEXT);
 				setCushyVariable(NOTICE_PREF_KEY, 'true');
 			}
+			var shown = (me.borrowed && getElementId('patch') === me.livePatchId);
+			if (followsLive() && !shown && canTakeLive()) { borrowLivePatch(); }
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
 		// writeLive already stored that id in lastPatchId, so they match and no-op. If host undo/redo
@@ -943,6 +1030,8 @@ if (!this.patchStack) {
 				recordHistory(id);
 				return;
 			}
+			// A panel without a stack of its own has nothing to lose, so it follows the patch the user loads.
+			if (followsLive() && canTakeLive()) { borrowLivePatch(); return; }
 			if (me.current) { me.outOfSync = true; }
 		},
 
@@ -953,6 +1042,17 @@ if (!this.patchStack) {
 			var picked = browse('open', 'synplant', me.slots[i].dir, null);
 			if (picked === null) { return; }
 			if (loadIntoSlot(i, picked)) { commit('Patch Stack: load layer'); }
+		},
+		// An item of a layer's patch menu, checked when it is the patch the layer has.
+		slotPick: {
+			execute: function (params) {
+				var pick = pickOf(params);
+				if (loadIntoSlot(pick.index, pick.path)) { commit('Patch Stack: load layer'); }
+			},
+			checked: function (params) {
+				var pick = pickOf(params);
+				return me.slots[pick.index].path === pick.path;
+			}
 		},
 		slotStep: function (index, delta) {
 			var slot = me.slots[index];
@@ -1011,8 +1111,8 @@ if (!this.patchStack) {
 			checked: function () { return me.linked; }
 		},
 
-		// Starts a new stack from the patch that is loaded in Synplant: from an empty panel, or from the
-		// out-of-sync notice in place of Re-apply.
+		// Starts a new stack from the patch that is loaded in Synplant, from the out-of-sync notice in place of
+		// Re-apply.
 		useCurrent: {
 			execute: function () {
 				if (!canTakeLive()) { return; }
@@ -1020,18 +1120,6 @@ if (!this.patchStack) {
 				commit('Patch Stack: start from patch');
 			},
 			enabled: function () { return canTakeLive(); }
-		},
-		// Brings the stack as it stands, level knobs included, to 0 dB.
-		normalize: {
-			execute: function () {
-				var v = (me.current ? measureVolume(me.current) : null);
-				if (v === null) { return; }
-				checkpoint('Patch Stack: normalize volume');
-				me.userLevel -= v;
-				buildStack();
-				writeLive();
-			},
-			enabled: function () { return hasLevelHelpers && activeIndices().length > 0; }
 		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
@@ -1062,6 +1150,7 @@ if (!this.patchStack) {
 		transposeTexts: [ new TransposeTextVar(0), new TransposeTextVar(1), new TransposeTextVar(2) ],
 		names: [ new NameVar(0), new NameVar(1), new NameVar(2) ],
 		authors: [ new AuthorVar(0), new AuthorVar(1), new AuthorVar(2) ],
+		nameMenus: [ new NameMenuVar(0), new NameMenuVar(1), new NameMenuVar(2) ],
 		lives: [ new LiveVar(0), new LiveVar(1), new LiveVar(2) ],
 		dimmed: [ new DimmedVar(0), new DimmedVar(1), new DimmedVar(2) ],
 		anyLive: new AnyLiveVar(),
@@ -1077,7 +1166,6 @@ if (!this.patchStack) {
 		bulbDownNum: new BulbNumVar(CENTER_BRANCH),
 		bulbLeftNum: new BulbNumVar(SIDE_BRANCHES[0]),
 		bulbRightNum: new BulbNumVar(SIDE_BRANCHES[1]),
-		outOfSyncVisible: new OutOfSyncVar(),
-		useCurrentVisible: new UseCurrentVar()
+		outOfSyncVisible: new OutOfSyncVar()
 	});
 })();
