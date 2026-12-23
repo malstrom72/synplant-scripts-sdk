@@ -723,7 +723,9 @@ if (!this.patchStack) {
 
 		slotOpen: function (params) {
 			var i = +params;
-			var picked = browse('open', 'synplant', me.slots[i].dir || DIRS.PATCHES, null);
+			// A layer with a patch opens the browser in that patch's folder. An empty layer has no folder, and
+			// Synplant then starts in the folder a patch was last chosen from.
+			var picked = browse('open', 'synplant', me.slots[i].dir, null);
 			if (picked === null) { return; }
 			if (loadIntoSlot(i, picked)) { commit('Patch Stack: load layer'); }
 		},
