@@ -355,32 +355,49 @@ if (!this.patchStack) {
 	}
 
 	// --- coined-name generator ----------------------------------------------------------------
-	// Names the stack with a short original name blended from the active sources: one representative
-	// word per active layer (its first significant word), de-duped, title-cased, up to three. Pure
-	// cosmetics -- carries no attribution (that's parked, see PROBABLY-BAD-IDEA-naming-and-attribution).
-	// Regenerated on every structural rebuild, so it does NOT yet survive a manual rename.
+	// Names the stack after its active sources. Layers that all hold one patch give that patch's name, followed
+	// by "Stack" when more than one of them sounds. Different patches give one word each, title-cased: the first
+	// significant word of the name that no earlier layer gave. Pure cosmetics -- carries no attribution (that's
+	// parked, see PROBABLY-BAD-IDEA-naming-and-attribution). Regenerated on every structural rebuild, so it does
+	// NOT yet survive a manual rename.
 	var NAME_STOP = { of: 1, the: 1, a: 1, an: 1, and: 1, in: 1, on: 1, to: 1, for: 1, with: 1, my: 1, by: 1, no: 1 };
-	function firstNameWord(raw) {
-		var s = ('' + raw).replace(/\[[^\]]*\]/g, ' ').replace(/#[^\s#]+/g, ' ').replace(/\.(synplant|synp)$/i, '');
-		var words = s.split(/[^A-Za-z]+/);
+	// The title of a patch name such as "Air Accordian (#slow #pad) [Solar Fields]": without the tags and the
+	// author.
+	function titleOf(name) {
+		return ('' + name).replace(/\([^)]*#[^)]*\)/g, ' ').replace(/\[[^\]]*\]\s*$/, '')
+				.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+	}
+	function nameWords(title) {
+		var words = title.replace(/#[^\s#]+/g, ' ').split(/[^A-Za-z]+/), out = [];
 		for (var i = 0; i < words.length; ++i) {
 			var w = words[i];
-			if (w.length >= 2 && !NAME_STOP[w.toLowerCase()]) {
-				if (w === w.toUpperCase() && w.length <= 3) { return w; }   // keep acronyms (FM, SH)
-				return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+			if (w.length >= 2 && !NAME_STOP.hasOwnProperty(w.toLowerCase())) {
+				// Acronyms (FM, SH) stay as they are.
+				out.push((w === w.toUpperCase() && w.length <= 3) ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
 			}
 		}
-		return '';
+		return out;
 	}
 	function coinName() {
-		var picks = [], seen = {};
-		for (var i = 0; i < SLOT_COUNT; ++i) {
-			var slot = me.slots[i];
+		var names = [], seen = {}, liveCount = 0, i, k, key;
+		for (i = 0; i < SLOT_COUNT; ++i) {
 			if (!isLive(i)) { continue; }
-			var w = firstNameWord(slot.name);
-			if (w !== '' && !seen[w.toLowerCase()]) { seen[w.toLowerCase()] = 1; picks.push(w); }
+			++liveCount;
+			var name = titleOf(('' + me.slots[i].name).replace(/\.(synplant|synp)$/i, ''));
+			key = 'name ' + name.toLowerCase();
+			if (name !== '' && !seen[key]) { seen[key] = 1; names.push(name); }
 		}
-		return (picks.length === 0) ? 'Stack' : picks.slice(0, 3).join(' ');
+		if (names.length === 0) { return 'Stack'; }
+		if (names.length === 1) { return (liveCount > 1 && !/ Stack$/i.test(names[0])) ? names[0] + ' Stack' : names[0]; }
+		var picks = [];
+		for (i = 0; i < names.length; ++i) {
+			var words = nameWords(names[i]);
+			for (k = 0; k < words.length; ++k) {
+				key = 'word ' + words[k].toLowerCase();
+				if (!seen[key]) { seen[key] = 1; picks.push(words[k]); break; }
+			}
+		}
+		return (picks.length === 0) ? 'Stack' : picks.join(' ');
 	}
 
 	// --- build / live write -------------------------------------------------------------------
@@ -676,15 +693,14 @@ if (!this.patchStack) {
 		// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
 		get: function () { return Math.round((+me.slots[this.i].level) * 100) + '%'; },
 		set: function () {} });
-	// A patch name such as "Air Accordian (#slow #pad) [Solar Fields]" is shown as its title, without the tags,
-	// and its author. The views poll these texts, so each layer keeps its split until the name changes.
+	// A patch name is shown as its title and its author. The views poll these texts, so each layer keeps its
+	// split until the name changes.
 	var labels = [];
 	function labelOf(index) {
 		var name = me.slots[index].name;
 		if (!labels[index] || labels[index].name !== name) {
 			var author = /\[([^\]]*)\]\s*$/.exec(name);
-			var title = name.replace(/\([^)]*#[^)]*\)/g, ' ').replace(/\[[^\]]*\]\s*$/, '')
-					.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+			var title = titleOf(name);
 			labels[index] = { name: name, title: (title !== '' ? title : name), author: (author ? author[1] : '') };
 		}
 		return labels[index];
