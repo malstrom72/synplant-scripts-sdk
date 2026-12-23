@@ -26,8 +26,7 @@ if (!this.patchStack) {
 		// While linked, a patch loaded into one layer goes into all three, and clearing clears all three. Each
 		// layer keeps its own mute, level and transpose.
 		linked: false,
-		masterTrim: 0, // dB moved from the branch volumes to the master volume, see the loudness section
-		outputTrim: 0, // dB added behind the soft clipper
+		outputTrim: 0, // dB that the stack is turned up or down, see the loudness section
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
@@ -63,7 +62,6 @@ if (!this.patchStack) {
 	if (me.outOfSync === undefined) { me.outOfSync = false; }
 	if (me.livePatchId === undefined) { me.livePatchId = 0; }
 	if (me.linked === undefined) { me.linked = false; }
-	if (me.masterTrim === undefined) { me.masterTrim = 0; }
 	if (me.outputTrim === undefined) { me.outputTrim = 0; }
 	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
 	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
@@ -395,21 +393,22 @@ if (!this.patchStack) {
 	}
 
 	// --- loudness -----------------------------------------------------------------------------
-	// The main layer keeps the level it was saved with ahead of the soft clipper, so that a patch that clips on
-	// purpose still does. The other layers are matched to it: with their level knobs at 50% each is as loud
-	// ahead of the clipper as the main layer. The whole stack is then brought to 0 dB behind the clipper, the
-	// way Synplant's Normalize Volume does it, with the level knobs taken as 50%.
+	// Synplant's master volume sits ahead of its soft clipper, and the clip gene sets how hard the clipper is
+	// driven, with a gain behind it that keeps the loudness. So the level of the stack is only ever changed with
+	// rescaleVolumeAndClipAdjust, the helper of Synplant's main script that Normalize Volume uses: it moves the
+	// volume and the clip gene together, which changes the level and keeps the distortion.
 	//
-	// slot.neutral is the branch volume a layer has with its knob at 50%. me.masterTrim moves the master volume
-	// and all the branch volumes the opposite way, which changes no sound and keeps the branch volumes near the
-	// middle of their range, where the level knobs have room. me.outputTrim is the change in dB behind the
-	// clipper. All three belong to the slot model, so that a rebuild that does not measure, as for a knob drag,
-	// gives the same patch.
+	// The main layer alone is brought to 0 dB that way, as Normalize Volume would. The other layers are matched
+	// to the main layer with their branch volumes, so that each measures as loud alone. The layers are never
+	// measured together: Synplant evens out the level for the number of layers that sound by itself. All of this
+	// takes the level knobs as 50%.
+	//
+	// slot.neutral is the branch volume a layer has with its knob at 50%, and me.outputTrim the change of level
+	// in dB. Both belong to the slot model, so that a rebuild that does not measure, as for a knob drag, gives
+	// the same patch.
 	var BRANCH_VOLUME_DB = 40;                   // the span of a branch volume of 0 to 1
-	var VOLUME_EXPONENT = 3.321928094887362;     // of calcVolumeGain
-	function shiftVolume(volume, dB) {
-		return clamp(Math.pow(calcVolumeGain(volume) * Math.pow(10, dB / 20) / 10, 1 / VOLUME_EXPONENT), 0, 1);
-	}
+	var MATCH_ROUNDS = 4;
+	var MATCH_TOLERANCE_DB = 0.2;
 	function branchVolume(index, level) { return clamp(me.slots[index].neutral + level - 0.5, 0, 1); }
 	// The volume in dB of one C3 at full velocity, as Normalize Volume measures it, or null for silence.
 	function measureVolume(patch) {
@@ -418,27 +417,10 @@ if (!this.patchStack) {
 	}
 	// `mix` holds what a measurement starts from: the placed slots, the branch volume the graft gave each of them
 	// (refs, by slot index) and the main layer's master volume and clip gene.
-	// Sets masterTrim and the neutral volumes from the gain in dB that each placed layer gets ahead of the clipper.
-	function setGains(mix, gains) {
-		var lo = Infinity, hi = -Infinity, i, k;
-		for (i = 0; i < mix.placed.length; ++i) {
-			k = mix.placed[i];
-			lo = Math.min(lo, mix.refs[k] + gains[k] / BRANCH_VOLUME_DB);
-			hi = Math.max(hi, mix.refs[k] + gains[k] / BRANCH_VOLUME_DB);
-		}
-		var before = calcVolumeGain(mix.volume);
-		var after = calcVolumeGain(shiftVolume(mix.volume, ((lo + hi) / 2 - 0.5) * BRANCH_VOLUME_DB));
-		me.masterTrim = (before > 0 && after > 0) ? toDecibel(after / before) : 0;
-		for (i = 0; i < mix.placed.length; ++i) {
-			k = mix.placed[i];
-			me.slots[k].neutral = mix.refs[k] + (gains[k] - me.masterTrim) / BRANCH_VOLUME_DB;
-		}
-	}
 	// Writes the master volume, the clip gene and the branch volumes of the placed layers. A `level` overrides
-	// the knobs. rescaleVolumeAndClipAdjust is a helper of Synplant's main script, which changes the level
-	// behind the clipper and leaves the level ahead of it. Without it the output level is left alone.
+	// the knobs. Without the helper the level of the stack is left alone.
 	function applyLoudness(stack, mix, level) {
-		var volume = shiftVolume(mix.volume, me.masterTrim), clip = mix.clip;
+		var volume = mix.volume, clip = mix.clip;
 		if (me.outputTrim !== 0 && typeof rescaleVolumeAndClipAdjust === 'function') {
 			var scaled = rescaleVolumeAndClipAdjust(volume, clip, Math.pow(10, me.outputTrim / 20));
 			volume = scaled[0];
@@ -451,11 +433,9 @@ if (!this.patchStack) {
 			stack.branches[slot.branchIndex].volume = branchVolume(mix.placed[i], level === undefined ? slot.level : level);
 		}
 	}
-	// Measures the layers alone and then together. `main` is the slot index of the layer that keeps its level.
-	// The layers are compared with the clip gene at its lowest, which leaves the clipper idle: they share one
-	// clipper, so their balance is set by their levels ahead of it.
+	// Measures each layer alone. `main` is the slot index of the main layer.
 	function measureLoudness(stack, mix, main) {
-		var gains = [], i, k, v, target;
+		var i, k, v, target, matched = false;
 		function solo(index) {
 			var layer = stack.layers[me.slots[index].branchIndex];
 			layer.enabled = 1;
@@ -465,25 +445,28 @@ if (!this.patchStack) {
 		}
 		me.outputTrim = 0;
 		for (i = 0; i < mix.placed.length; ++i) {
-			gains[mix.placed[i]] = 0;
-			stack.layers[me.slots[mix.placed[i]].branchIndex].enabled = 0;
-		}
-		setGains(mix, gains);
-		applyLoudness(stack, mix, 0.5);
-		stack.genome.adj_clip = 0;
-		target = solo(main);
-		for (i = 0; i < mix.placed.length && target !== null; ++i) {
 			k = mix.placed[i];
-			if (k !== main) {
-				v = solo(k);
-				if (v !== null) { gains[k] = target - v; }
+			me.slots[k].neutral = mix.refs[k];
+			stack.layers[me.slots[k].branchIndex].enabled = 0;
+		}
+		applyLoudness(stack, mix, 0.5);
+		target = solo(main);
+		// Matched in rounds, since behind a clipper that is driven hard a layer's level follows its branch volume
+		// by less than one to one.
+		for (var round = 0; round < MATCH_ROUNDS && target !== null && !matched; ++round) {
+			matched = true;
+			for (i = 0; i < mix.placed.length; ++i) {
+				k = mix.placed[i];
+				v = (k !== main ? solo(k) : null);
+				if (v !== null && Math.abs(target - v) > MATCH_TOLERANCE_DB) {
+					me.slots[k].neutral = clamp(me.slots[k].neutral + (target - v) / BRANCH_VOLUME_DB, 0, 1);
+					stack.branches[me.slots[k].branchIndex].volume = me.slots[k].neutral;
+					matched = false;
+				}
 			}
 		}
-		setGains(mix, gains);
-		applyLoudness(stack, mix, 0.5);
 		for (i = 0; i < mix.placed.length; ++i) { stack.layers[me.slots[mix.placed[i]].branchIndex].enabled = 1; }
-		v = measureVolume(stack);
-		if (v !== null) { me.outputTrim = -v; }
+		if (target !== null) { me.outputTrim = -target; }
 	}
 
 	// `measure` is true for an edit that changes which patches sound. A knob drag and a restored model reuse
@@ -558,7 +541,7 @@ if (!this.patchStack) {
 	function snapshotState() {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
-		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, masterTrim: me.masterTrim, outputTrim: me.outputTrim,
+		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, outputTrim: me.outputTrim,
 			spread: me.spread, detune: me.detune,
 			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId };
 	}
@@ -568,7 +551,6 @@ if (!this.patchStack) {
 		for (var i = 0; i < SLOT_COUNT; ++i) { Object.assign(me.slots[i], snap.slots[i]); }
 		me.mainIndex = snap.mainIndex;
 		me.linked = !!snap.linked;
-		me.masterTrim = snap.masterTrim || 0;
 		me.outputTrim = snap.outputTrim || 0;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
