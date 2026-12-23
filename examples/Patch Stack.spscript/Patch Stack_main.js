@@ -23,6 +23,9 @@ if (!this.patchStack) {
 			{ path: null, dir: null, name: "", patch: null, enabled: true, level: 0.5, branchIndex: -1, transpose: 0 }
 		],
 		mainIndex: 0,
+		// While linked, a patch loaded into one layer goes into all three, and clearing clears all three. Each
+		// layer keeps its own mute, level and transpose.
+		linked: false,
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
@@ -57,6 +60,7 @@ if (!this.patchStack) {
 	// keep the flag a real boolean for the writeLive/refresh logic below).
 	if (me.outOfSync === undefined) { me.outOfSync = false; }
 	if (me.livePatchId === undefined) { me.livePatchId = 0; }
+	if (me.linked === undefined) { me.linked = false; }
 	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
 	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
 	if (!me.history) { me.history = {}; }
@@ -271,6 +275,20 @@ if (!this.patchStack) {
 		}
 	}
 
+	// Gives the other layers the patch of this one. buildStack clones a layer's patch before changing it, so the
+	// layers can share one patch object.
+	function copySourceToOthers(index) {
+		var source = me.slots[index];
+		for (var i = 0; i < SLOT_COUNT; ++i) {
+			if (i !== index) {
+				me.slots[i].path = source.path;
+				me.slots[i].dir = source.dir;
+				me.slots[i].name = source.name;
+				me.slots[i].patch = source.patch;
+			}
+		}
+	}
+
 	function loadIntoSlot(index, path) {
 		var text = load(path);
 		if (!isMarshaledFormat('patch', text)) { display('Not a Synplant patch:\n' + path, 'error'); return false; }
@@ -282,6 +300,7 @@ if (!this.patchStack) {
 		slot.name = (patch.name && patch.name !== '') ? patch.name : parts[1];
 		slot.patch = patch;
 		slot.enabled = true;
+		if (me.linked) { copySourceToOthers(index); }
 		return true;
 	}
 
@@ -426,7 +445,7 @@ if (!this.patchStack) {
 	function snapshotState() {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
-		return { slots: slots, mainIndex: me.mainIndex, spread: me.spread, detune: me.detune,
+		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, spread: me.spread, detune: me.detune,
 			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId };
 	}
 	// Restore a snapshot into the live model and deterministically rebuild me.current so later scalar edits
@@ -434,6 +453,7 @@ if (!this.patchStack) {
 	function restoreState(snap) {
 		for (var i = 0; i < SLOT_COUNT; ++i) { Object.assign(me.slots[i], snap.slots[i]); }
 		me.mainIndex = snap.mainIndex;
+		me.linked = !!snap.linked;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
@@ -552,7 +572,7 @@ if (!this.patchStack) {
 		set: function (v) { beginKnobWrite(this, 'Patch Stack: transpose'); setTranspose(this.i, v); },
 		touch: function () { this.savedUndo = false; } });
 	var TransposeTextVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { var t = me.slots[this.i].transpose; return (t > 0 ? '+' + t : '' + t) + ' st'; },
+		get: function () { var t = me.slots[this.i].transpose; return (t > 0 ? '+' + t : '' + t); },
 		set: function () {} });
 	var LevelTextVar = createClass({ constructor: function (i) { this.i = i; },
 		// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
@@ -583,6 +603,10 @@ if (!this.patchStack) {
 		set: function () {} });
 	var DimmedVar = createClass({ constructor: function (i) { this.i = i; },
 		get: function () { return isLive(this.i) ? 'false' : 'true'; },
+		set: function () {} });
+	// "true" while the layers are linked, for the line that joins them.
+	var LinkedVar = createClass({
+		get: function () { return me.linked ? 'true' : 'false'; },
 		set: function () {} });
 	var AnyLiveVar = createClass({
 		get: function () { return (activeIndices().length > 0) ? '1' : '0'; },
@@ -732,8 +756,32 @@ if (!this.patchStack) {
 			if (loadIntoSlot(i, list[random.integer(list.length)])) { commit('Patch Stack: random layer'); }
 		},
 		slotClear: {
-			execute: function (params) { me.slots[+params] = freshSlot(); commit('Patch Stack: clear layer'); },
-			enabled: function (params) { return !!me.slots[+params].patch; }
+			execute: function (params) {
+				if (me.linked) {
+					for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i] = freshSlot(); }
+					commit('Patch Stack: clear layers');
+				} else {
+					me.slots[+params] = freshSlot();
+					commit('Patch Stack: clear layer');
+				}
+			},
+			enabled: function (params) { return me.linked ? hasPatches() : !!me.slots[+params].patch; }
+		},
+		// One switch for the whole stack, shown on every layer. Linking from a layer gives its patch to the other
+		// two; from an empty layer the others keep theirs until the next patch is loaded. Unlinking changes no
+		// layer.
+		slotLink: {
+			execute: function (params) {
+				if (me.linked) {
+					me.linked = false;
+					commit('Patch Stack: unlink layers');
+				} else {
+					me.linked = true;
+					if (me.slots[+params].patch) { copySourceToOthers(+params); }
+					commit('Patch Stack: link layers');
+				}
+			},
+			checked: function () { return me.linked; }
 		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
@@ -767,6 +815,7 @@ if (!this.patchStack) {
 		lives: [ new LiveVar(0), new LiveVar(1), new LiveVar(2) ],
 		dimmed: [ new DimmedVar(0), new DimmedVar(1), new DimmedVar(2) ],
 		anyLive: new AnyLiveVar(),
+		linkedVisible: new LinkedVar(),
 		positions: [ new PositionVar(0), new PositionVar(1), new PositionVar(2) ],
 		spreadKnob: new SpreadVar(),
 		detuneKnob: new DetuneVar(),

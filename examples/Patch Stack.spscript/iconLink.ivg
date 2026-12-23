@@ -1,0 +1,38 @@
+/**
+ * Two chain links on a diagonal. Each link passes over the other at one of the two crossings; a mask cuts the
+ * link below, so that the drawing works on any button colour.
+ *
+ * @param {color} color - line colour
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,22,22
+
+offset 11,11
+scale 0.26
+rotate -45
+
+// Lower half: the right link is on top.
+context [
+	mask inverted:yes [
+		mask [ RECT -50,0,100,50 ]
+		fill 0
+		pen 1 width:10.5
+		RECT -5,-10,30,20 rounded:10,10
+	]
+	fill none
+	pen $color width:6.5
+	RECT -25,-10,30,20 rounded:10,10
+]
+// Upper half: the left link is on top.
+context [
+	mask inverted:yes [
+		mask [ RECT -50,-50,100,50 ]
+		fill 0
+		pen 1 width:10.5
+		RECT -25,-10,30,20 rounded:10,10
+	]
+	fill none
+	pen $color width:6.5
+	RECT -5,-10,30,20 rounded:10,10
+]

@@ -13,13 +13,13 @@ bounds 0,0,24,24
 if {$live > 0} [
 	pen none
 	fill $color
-	ELLIPSE 12,12,11
-	font sans-serif size:12 color:#FFFFFF
-	TEXT at:12,16.2 anchor:center $number
+	ELLIPSE 12,12,12
+	font sans-serif size:13 color:#FFFFFF
+	TEXT at:12,16.5 anchor:center $number
 ] else:[
 	fill none
 	pen $dimColor width:1.5
-	ELLIPSE 12,12,10.25
-	font sans-serif size:12 color:$dimColor
-	TEXT at:12,16.2 anchor:center $number
+	ELLIPSE 12,12,11.25
+	font sans-serif size:13 color:$dimColor
+	TEXT at:12,16.5 anchor:center $number
 ]

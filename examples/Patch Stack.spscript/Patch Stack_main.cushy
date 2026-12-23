@@ -2,58 +2,66 @@
 @define script=patchStack
 @define scriptRoot=Patch Stack.spscript
 @define scriptName=Patch Stack
-@define windowWidth=400
-@define windowHeight=400
+@define windowWidth=440
+@define windowHeight=440
+// The area inside the window frame and below its title.
+@define contentWidth=436
+@define contentHeight=414
 
 // Petrol palette
 @define backgroundColor=#9BBFB7
+@define backgroundTopColor=#A6C8C0
+@define backgroundBottomColor=#8FB5AC
 @define frameColor=#163330
 @define titleColor=#E6F2EE
-@define cardColor=#EAF3F0
+@define cardColor=#F2F8F6
 @define textColor=#12302C
-@define mutedTextColor=#4A6A63
-@define dimColor=#7F9A93
+@define mutedTextColor=#4F6F68
+@define dimColor=#8CA59E
+@define faintColor=#B7C9C3
 @define accentColor=#1F6F63
 @define switchOffColor=#B4C8C2
-@define trackColor=#C7DAD3
+@define disabledSwitchColor=#D5E1DD
+@define trackColor=#D3E2DC
 // The spread and detune knobs sit on the window background, so their track is darker.
-@define globalTrackColor=#84AAA1
+@define globalTrackColor=#7FA69C
 @define globalLabelColor=#264E46
+@define globalDimColor=#5F857B
 @define buttonFillColor=#FFFFFF
 @define buttonDownFillColor=#D8E6DF
-@define buttonFrameColor=#8AA79D
+@define buttonFrameColor=#9BB5AC
 @define iconColor=#163330
 @define clearIconColor=#6F8A83
-@define disabledColor=#B9CAC5
-@define disabledFrameColor=#C5D5D0
-@define disabledSwitchColor=#CFDDD8
+@define disabledFrameColor=#C9D8D3
 @define layer1Color=#1CB89B
 @define layer2Color=#E78A3C
 @define layer3Color=#C75F95
-@define bulbDiscColor=#0D100F
-@define bulbRingColor=#DCEBE5
-@define bulbLabelColor=#B9D2CA
+@define bulbDiscColor=#1B2422
+@define bulbEdgeColor=#070909
+@define bulbRingColor=#E3F0EB
+@define bulbLabelColor=#9DB8B0
 
-@define nameFont={ ivgfont: "sans-serif", size: 14, color: "@textColor" }
+@define nameFont={ ivgfont: "sans-serif", size: 15, color: "@textColor" }
 @define smallFont={ ivgfont: "sans-serif", size: 11, color: "@mutedTextColor" }
 @define authorFont={ ivgfont: "sans-serif", size: 11, color: "@dimColor" }
-@define valueFont={ ivgfont: "sans-serif", size: 11, color: "@textColor" }
 @define buttonFont={ ivgfont: "sans-serif", size: 12, color: "@textColor" }
-@define disabledButtonFont={ ivgfont: "sans-serif", size: 12, color: "@dimColor" }
+@define noticeFont={ ivgfont: "sans-serif", size: 14, color: "@textColor" }
 
-// Layout, inside the window's 396 pixels wide content area.
+// Layout of a card. The badge and the link button share the column on the left, and the switch and the
+// MAIN tag the column on the right. The name, the texts and the patch buttons run from textX to textRight.
 @define margin=8
-@define cardWidth=380
-@define cardHeight=80
-@define cardPitch=84
-@define cardsTop=12
-@define textX=44
-@define textWidth=220
-@define buttonsY=48
-@define knobCaptionWidth=48
-@define levelX=280
-@define semiX=328
-@define globalsTop=268
+@define cardWidth=420
+@define cardHeight=88
+@define cardPitch=96
+@define cardsTop=10
+@define spineX=29
+@define textX=58
+@define textRight=232
+@define buttonsY=54
+@define levelX=248
+@define semiX=304
+@define stateX=366
+@define globalsTop=300
 
 transitions: {
 	open: { time: 0.1, scale: 90, opacity: 0 }
@@ -82,26 +90,31 @@ autoexecs: {
 	{ ivgFile: "@scriptRoot/@iconName", defines: { "color": "@(@colorName)" } }
 @end
 
+@begin tag(on, colorName, textName)
+	{ ivgFile: "@scriptRoot/tag", defines: { "label": "MAIN", "on": "@on", "color": "@(@colorName)", "textColor": "@(@textName)" } }
+@end
+
 // One of the four joined buttons that choose a layer's patch.
 @begin navButton(column, joinLeft, joinRight, method, iconName, hint, i)
 	{
 		type: "button"
-		bounds: { 12 + @column * 28, @buttonsY, 28, 24 }
+		bounds: { @textX + @column * 28, @buttonsY, 28, 24 }
 		action: "@script.@method"
 		params: @i
 		hint: "@hint"
 		mask: "click"
 		standard: { image: @segment(28, @joinLeft, @joinRight, buttonFillColor, buttonFrameColor), icon: @icon(@iconName, iconColor) }
 		down: { image: @segment(28, @joinLeft, @joinRight, buttonDownFillColor, buttonFrameColor) }
-		disabled: { icon: @icon(@iconName, disabledColor) }
+		disabled: { icon: @icon(@iconName, faintColor) }
 	}
 @end
 
-// A ring knob with its label and value below. The knob view on top takes the mouse and draws nothing itself.
-@begin ringKnob(x, y, size, radius, thickness, trackName, arcName, labelName, variable, text, live, min, max, center, default, label, hint)
+// A ring knob with its value inside and its label below. The knob view on top takes the mouse and draws
+// nothing itself.
+@begin ringKnob(x, y, size, radius, thickness, textSize, trackName, arcName, labelName, dimName, variable, text, live, min, max, center, default, label, hint)
 	{
 		type: "vector"
-		bounds: { @x, @y, @size, @size }
+		bounds: { @x, @y, @size, @size + 16 }
 		file: "@scriptRoot/ringKnob"
 		defines: {
 			"size": "@size"
@@ -110,12 +123,17 @@ autoexecs: {
 			"min": "@min"
 			"max": "@max"
 			"center": "@center"
+			"textSize": "@textSize"
+			"label": "@label"
 			"trackColor": "@(@trackName)"
 			"arcColor": "@(@arcName)"
-			"markColor": "@textColor"
+			"textColor": "@textColor"
+			"labelColor": "@(@labelName)"
+			"dimColor": "@(@dimName)"
 		}
 		bindings: {
 			"value": @variable
+			"text": @text
 			"live": @live
 		}
 	}
@@ -128,48 +146,57 @@ autoexecs: {
 		sweep: { -135, 270 }
 		hint: "@hint = [var]@text[/var]"
 	}
-	{
-		type: "caption"
-		bounds: { @x + (@size - @knobCaptionWidth) / 2, @y + @size + 2, @knobCaptionWidth, 12 }
-		align: "middle center"
-		font: { ivgfont: "sans-serif", size: 10, color: "@(@labelName)" }
-		text: "@label"
-	}
-	{
-		type: "caption"
-		bounds: { @x + (@size - @knobCaptionWidth) / 2, @y + @size + 14, @knobCaptionWidth, 14 }
-		align: "middle center"
-		font: @valueFont
-		text: "[var]@text[/var]"
-	}
 @end
 
 @begin slot(i, num, colorName)
 	{
 		type: "group"
-		bounds: { @margin, @cardsTop + @i * @cardPitch, @cardWidth, @cardHeight }
+		bounds: { @margin, @cardsTop + @i * @cardPitch, @cardWidth, @cardHeight + 2 }
 		views: {
 			{
-				type: "rectangle"
-				rounded: { 8, 8 }
-				fill: "@cardColor"
+				type: "raster"
+				image: { ivgFile: "@scriptRoot/card", defines: { "w": "@cardWidth", "h": "@cardHeight", "color": "@cardColor", "shadow": "@frameColor" } }
+			}
+			// While the layers are linked, a line runs from the badge to the link button below it.
+			{
+				type: "group"
+				visibility: @script.linkedVisible
+				views: {
+					{
+						type: "rectangle"
+						bounds: { @spineX, 38, 2, 18 }
+						fill: "@accentColor"
+					}
+				}
 			}
 			{
 				type: "vector"
-				bounds: { 12, 12, 24, 24 }
+				bounds: { @spineX - 11, 15, 24, 24 }
 				file: "@scriptRoot/badge"
 				defines: {
 					"number": "@num"
 					"color": "@(@colorName)"
-					"dimColor": "@dimColor"
+					"dimColor": "@faintColor"
 				}
 				bindings: {
 					"live": @script.lives.@i
 				}
 			}
+			// The link is one switch for the whole stack, so all three buttons light together.
+			{
+				type: "button"
+				bounds: { @spineX - 13, @buttonsY, 28, 24 }
+				action: "@script.slotLink"
+				params: @i
+				hint: "Link the layers: all three take this patch and change patch together"
+				mask: "click"
+				standard: { image: @segment(28, 0, 0, buttonFillColor, buttonFrameColor), icon: @icon(iconLink, iconColor) }
+				checked: { image: @segment(28, 0, 0, accentColor, accentColor), icon: @icon(iconLink, buttonFillColor) }
+				down: { image: @segment(28, 0, 0, buttonDownFillColor, buttonFrameColor), icon: @icon(iconLink, iconColor) }
+			}
 			{
 				type: "caption"
-				bounds: { @textX, 8, @textWidth, 20 }
+				bounds: { @textX, 10, @textRight - @textX, 20 }
 				align: "middle left"
 				ellipsis: "right"
 				font: @nameFont
@@ -177,7 +204,7 @@ autoexecs: {
 			}
 			{
 				type: "caption"
-				bounds: { @textX, 28, @textWidth, 16 }
+				bounds: { @textX, 30, @textRight - @textX, 14 }
 				align: "middle left"
 				font: @smallFont
 				text: "[var]@script.positions.@i[/var]"
@@ -185,11 +212,23 @@ autoexecs: {
 			// The author shares the line with the position; a layer without a patch has no author.
 			{
 				type: "caption"
-				bounds: { @textX + 80, 28, @textWidth - 80, 16 }
+				bounds: { @textX + 72, 30, @textRight - @textX - 72, 14 }
 				align: "middle right"
 				ellipsis: "right"
 				font: @authorFont
 				text: "[var]@script.authors.@i[/var]"
+			}
+			// A veil of the card colour dims the texts of a layer that is muted or empty.
+			{
+				type: "group"
+				visibility: @script.dimmed.@i
+				views: {
+					{
+						type: "rectangle"
+						bounds: { @textX - 4, 8, @textRight - @textX + 6, 38 }
+						fill: "rgb(0.949,0.973,0.965,0.5)"
+					}
+				}
 			}
 			@navButton(0, 0, 1, slotOpen, iconOpen, Open a patch, @i)
 			@navButton(1, 1, 1, slotPrev, iconPrev, Previous patch in the folder, @i)
@@ -197,38 +236,20 @@ autoexecs: {
 			@navButton(3, 1, 0, slotRandom, iconRnd, Random patch, @i)
 			{
 				type: "button"
-				bounds: { 132, @buttonsY, 28, 24 }
+				bounds: { @textX + 120, @buttonsY, 28, 24 }
 				action: "@script.slotClear"
 				params: @i
-				hint: "Clear this layer"
+				hint: "Clear this layer, or every layer while they are linked"
 				mask: "click"
 				standard: { image: @segment(28, 0, 0, buttonFillColor, buttonFrameColor), icon: @icon(iconClear, clearIconColor) }
 				down: { image: @segment(28, 0, 0, buttonDownFillColor, buttonFrameColor) }
-				disabled: { image: @segment(28, 0, 0, cardColor, disabledFrameColor), icon: @icon(iconClear, disabledColor) }
+				disabled: { image: @segment(28, 0, 0, cardColor, disabledFrameColor), icon: @icon(iconClear, faintColor) }
 			}
+			@ringKnob(@levelX, 10, 52, 21, 4.5, 12, trackColor, @colorName, mutedTextColor, dimColor, @script.levels.@i, @script.levelTexts.@i, @script.lives.@i, 0.0, 1.0, 0.0, 0.5, LEVEL, Layer level)
+			@ringKnob(@semiX, 10, 52, 21, 4.5, 12, trackColor, @colorName, mutedTextColor, dimColor, @script.transposes.@i, @script.transposeTexts.@i, @script.lives.@i, -24, 24, 0, 0, SEMI, Transpose layer in semitones)
 			{
 				type: "button"
-				bounds: { 168, @buttonsY, 60, 24 }
-				action: "@script.slotMain"
-				params: @i
-				caption: { text: "Main", offset: { 8, 0 } }
-				hint: "Use this layer for global EQ, pan and reverb; with three layers it stays centered"
-				mask: "click"
-				standard: {
-					font: @buttonFont
-					icon: { ivgFile: "@scriptRoot/radio", defines: { "on": "0", "color": "@buttonFrameColor", "fill": "@buttonFillColor" }, offset: { -18, 0 } }
-				}
-				checked: {
-					icon: { ivgFile: "@scriptRoot/radio", defines: { "on": "1", "color": "@accentColor", "fill": "@buttonFillColor" }, offset: { -18, 0 } }
-				}
-				disabled: {
-					font: @disabledButtonFont
-					icon: { ivgFile: "@scriptRoot/radio", defines: { "on": "0", "color": "@disabledColor", "fill": "@cardColor" }, offset: { -18, 0 } }
-				}
-			}
-			{
-				type: "button"
-				bounds: { 232, @buttonsY, 32, 24 }
+				bounds: { @stateX + 5, 18, 32, 18 }
 				action: "@script.slotEnable"
 				params: @i
 				hint: "Enable or mute this layer"
@@ -237,42 +258,58 @@ autoexecs: {
 				checked: { icon: { ivgFile: "@scriptRoot/switch", defines: { "on": "1", "color": "@accentColor" } } }
 				disabled: { icon: { ivgFile: "@scriptRoot/switch", defines: { "on": "0", "color": "@disabledSwitchColor" } } }
 			}
-			@ringKnob(@levelX, 6, 40, 15, 5, trackColor, @colorName, mutedTextColor, @script.levels.@i, @script.levelTexts.@i, @script.lives.@i, 0.0, 1.0, 0.0, 0.5, level, Layer level)
-			@ringKnob(@semiX, 6, 40, 15, 5, trackColor, @colorName, mutedTextColor, @script.transposes.@i, @script.transposeTexts.@i, @script.lives.@i, -24, 24, 0, 0, semi, Transpose layer)
-			// A veil of the card colour dims the texts and knobs of a layer that is muted or empty.
 			{
-				type: "group"
-				visibility: @script.dimmed.@i
-				views: {
-					{
-						type: "rectangle"
-						bounds: { 40, 4, @textWidth + 8, 40 }
-						fill: "rgb(0.918,0.953,0.941,0.45)"
-					}
-					{
-						type: "rectangle"
-						bounds: { @levelX - 4, 4, @cardWidth - @levelX, 72 }
-						fill: "rgb(0.918,0.953,0.941,0.45)"
-					}
-				}
+				type: "button"
+				bounds: { @stateX, 57, 42, 18 }
+				action: "@script.slotMain"
+				params: @i
+				hint: "Use this layer for global EQ, pan and reverb; with three layers it stays centered"
+				mask: "click"
+				standard: { image: @tag(0, buttonFrameColor, mutedTextColor) }
+				checked: { image: @tag(1, accentColor, buttonFillColor) }
+				disabled: { image: @tag(0, disabledFrameColor, faintColor) }
 			}
 		}
 	}
 @end
 
+// While the layers are linked, a line runs from a card's link button to the badge of the card below.
+@begin spineJoint(i)
+	{
+		type: "rectangle"
+		bounds: { @margin + @spineX, @cardsTop + @i * @cardPitch + @buttonsY + 24, 2, @cardPitch + 15 - @buttonsY - 24 }
+		fill: "@accentColor"
+	}
+@end
+
 @window((w-(@windowWidth))/2, (h-(@windowHeight))/2, @windowWidth, @windowHeight, "@scriptName", @backgroundColor, @frameColor, @titleColor, @script, @<
+	{
+		type: "raster"
+		bounds: { 0, 0, @contentWidth, @contentHeight }
+		image: { ivgFile: "@scriptRoot/backdrop", defines: { "w": "@contentWidth", "h": "@contentHeight", "from": "@backgroundTopColor", "to": "@backgroundBottomColor" } }
+	}
 	@slot(0, 1, layer1Color)
 	@slot(1, 2, layer2Color)
 	@slot(2, 3, layer3Color)
-	@ringKnob(60, @globalsTop + 16, 52, 20, 6, globalTrackColor, accentColor, globalLabelColor, @script.spreadKnob, @script.spreadText, @script.anyLive, 0.0, 1.0, 0.0, 0.5, spread, Spread)
+	{
+		type: "group"
+		visibility: @script.linkedVisible
+		views: {
+			@spineJoint(0)
+			@spineJoint(1)
+		}
+	}
+	@ringKnob(66, @globalsTop + 16, 60, 25, 5, 13, globalTrackColor, accentColor, globalLabelColor, globalDimColor, @script.spreadKnob, @script.spreadText, @script.anyLive, 0.0, 1.0, 0.0, 0.5, SPREAD, Spread)
 	{
 		type: "vector"
-		bounds: { 154, @globalsTop, 88, 88 }
+		bounds: { 170, @globalsTop + 2, 96, 100 }
 		file: "@scriptRoot/bulb"
 		defines: {
 			"discColor": "@bulbDiscColor"
+			"edgeColor": "@bulbEdgeColor"
 			"ringColor": "@bulbRingColor"
 			"dialColor": "@bulbLabelColor"
+			"shadow": "@frameColor"
 		}
 		bindings: {
 			"down": @script.bulbDown
@@ -283,7 +320,7 @@ autoexecs: {
 			"right_n": @script.bulbRightNum
 		}
 	}
-	@ringKnob(284, @globalsTop + 16, 52, 20, 6, globalTrackColor, accentColor, globalLabelColor, @script.detuneKnob, @script.detuneText, @script.anyLive, 0.0, 1.0, 0.0, 0.0, detune, Detune)
+	@ringKnob(310, @globalsTop + 16, 60, 25, 5, 13, globalTrackColor, accentColor, globalLabelColor, globalDimColor, @script.detuneKnob, @script.detuneText, @script.anyLive, 0.0, 1.0, 0.0, 0.0, DETUNE, Detune)
 	// Out-of-sync overlay: shown when the live patch was changed outside the panel. The translucent
 	// scrim greys the whole window, the full-bounds nop `click` view swallows every click so the locked
 	// controls beneath can't clobber the live patch, and the notice card + Re-apply button sit on top.
@@ -308,26 +345,26 @@ autoexecs: {
 			{
 				type: "rectangle"
 				rounded: { 12, 12 }
-				bounds: { 48, 168, 304, 112 }
+				bounds: { 66, 151, 304, 112 }
 				fill: "@cardColor"
 			}
 			{
 				type: "caption"
-				bounds: { 64, 182, 272, 20 }
+				bounds: { 82, 165, 272, 20 }
 				align: "middle center"
-				font: @nameFont
+				font: @noticeFont
 				text: "Out of sync"
 			}
 			{
 				type: "caption"
-				bounds: { 56, 206, 288, 16 }
+				bounds: { 74, 189, 288, 16 }
 				align: "middle center"
 				font: @smallFont
 				text: "The patch was changed outside Patch Stack."
 			}
 			{
 				type: "caption"
-				bounds: { 56, 223, 288, 16 }
+				bounds: { 74, 206, 288, 16 }
 				align: "middle center"
 				font: @smallFont
 				text: "Re-apply to restore your stack."
@@ -335,7 +372,7 @@ autoexecs: {
 			{
 				type: "button"
 				rounded: { 6, 6 }
-				bounds: { 150, 246, 100, 26 }
+				bounds: { 168, 229, 100, 26 }
 				action: "@script.reapply"
 				hint: "Rebuild the stack from the slots and overwrite the live patch"
 				mask: "click"
