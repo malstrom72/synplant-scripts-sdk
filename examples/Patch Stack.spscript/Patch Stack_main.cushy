@@ -3,10 +3,10 @@
 @define scriptRoot=Patch Stack.spscript
 @define scriptName=Patch Stack
 @define windowWidth=440
-@define windowHeight=440
+@define windowHeight=468
 // The area inside the window frame and below its title.
 @define contentWidth=436
-@define contentHeight=414
+@define contentHeight=442
 
 // Petrol palette
 @define backgroundColor=#9BBFB7
@@ -45,6 +45,7 @@
 @define smallFont={ ivgfont: "sans-serif", size: 11, color: "@mutedTextColor" }
 @define authorFont={ ivgfont: "sans-serif", size: 11, color: "@dimColor" }
 @define buttonFont={ ivgfont: "sans-serif", size: 12, color: "@textColor" }
+@define disabledButtonFont={ ivgfont: "sans-serif", size: 12, color: "@faintColor" }
 @define noticeFont={ ivgfont: "sans-serif", size: 14, color: "@textColor" }
 
 // Layout of a card. The badge and the link button share the column on the left, and the switch and the
@@ -92,6 +93,11 @@ autoexecs: {
 
 @begin tag(on, colorName, textName)
 	{ ivgFile: "@scriptRoot/tag", defines: { "label": "MAIN", "on": "@on", "color": "@(@colorName)", "textColor": "@(@textName)" } }
+@end
+
+// The background of a pill-shaped button with its label.
+@begin pill(w, label, fillName, lineName, textName)
+	{ ivgFile: "@scriptRoot/pill", defines: { "w": "@w", "label": "@label", "fill": "@(@fillName)", "line": "@(@lineName)", "textColor": "@(@textName)" } }
 @end
 
 // One of the four joined buttons that choose a layer's patch.
@@ -292,6 +298,22 @@ autoexecs: {
 	@slot(0, 1, layer1Color)
 	@slot(1, 2, layer2Color)
 	@slot(2, 3, layer3Color)
+	// While the panel is empty, the first layer offers the patch that is loaded in Synplant.
+	{
+		type: "group"
+		visibility: @script.useCurrentVisible
+		views: {
+			{
+				type: "button"
+				bounds: { @margin + @textRight - 124, @cardsTop + 10, 124, 20 }
+				action: "@script.useCurrent"
+				hint: "Start a stack from the patch that is loaded in Synplant"
+				mask: "click"
+				standard: { image: @pill(124, USE CURRENT PATCH, buttonFillColor, buttonFrameColor, mutedTextColor) }
+				down: { image: @pill(124, USE CURRENT PATCH, buttonDownFillColor, buttonFrameColor, textColor) }
+			}
+		}
+	}
 	{
 		type: "group"
 		visibility: @script.linkedVisible
@@ -322,9 +344,19 @@ autoexecs: {
 		}
 	}
 	@ringKnob(310, @globalsTop + 16, 60, 25, 5, 13, 11, globalTrackColor, accentColor, globalLabelColor, globalDimColor, @script.detuneKnob, @script.detuneText, @script.anyLive, 0.0, 1.0, 0.0, 0.0, DETUNE, Detune)
+	{
+		type: "button"
+		bounds: { (@contentWidth - 116) / 2, @globalsTop + 104, 116, 20 }
+		action: "@script.normalize"
+		hint: "Normalize volume: bring the stack as it stands, level knobs included, to 0 dB"
+		mask: "click"
+		standard: { image: @pill(116, NORMALIZE VOL, cardColor, globalDimColor, globalLabelColor) }
+		down: { image: @pill(116, NORMALIZE VOL, buttonDownFillColor, globalDimColor, globalLabelColor) }
+		disabled: { image: @pill(116, NORMALIZE VOL, backgroundColor, globalTrackColor, globalDimColor) }
+	}
 	// Out-of-sync overlay: shown when the live patch was changed outside the panel. The translucent
 	// scrim greys the whole window, the full-bounds nop `click` view swallows every click so the locked
-	// controls beneath can't clobber the live patch, and the notice card + Re-apply button sit on top.
+	// controls beneath can't clobber the live patch, and the notice card with its two buttons sits on top.
 	{
 		type: "group"
 		visibility: @script.outOfSyncVisible
@@ -341,45 +373,57 @@ autoexecs: {
 				type: "click"
 				bounds: { 0, 0, @windowWidth, @windowHeight }
 				action: "nop"
-				hint: "Patch Stack is out of sync with the patch - re-apply to resume editing"
+				hint: "Patch Stack is out of sync with the patch - re-apply or start from this patch to resume editing"
 			}
 			{
 				type: "rectangle"
 				rounded: { 12, 12 }
-				bounds: { 66, 151, 304, 112 }
+				bounds: { 50, 165, 340, 112 }
 				fill: "@cardColor"
 			}
 			{
 				type: "caption"
-				bounds: { 82, 165, 272, 20 }
+				bounds: { 66, 179, 308, 20 }
 				align: "middle center"
 				font: @noticeFont
 				text: "Out of sync"
 			}
 			{
 				type: "caption"
-				bounds: { 74, 189, 288, 16 }
+				bounds: { 58, 203, 324, 16 }
 				align: "middle center"
 				font: @smallFont
 				text: "The patch was changed outside Patch Stack."
 			}
 			{
 				type: "caption"
-				bounds: { 74, 206, 288, 16 }
+				bounds: { 58, 220, 324, 16 }
 				align: "middle center"
 				font: @smallFont
-				text: "Re-apply to restore your stack."
+				text: "Re-apply your stack, or start a new one from this patch."
 			}
 			{
 				type: "button"
 				rounded: { 6, 6 }
-				bounds: { 168, 229, 100, 26 }
+				bounds: { 88, 243, 100, 26 }
 				action: "@script.reapply"
 				hint: "Rebuild the stack from the slots and overwrite the live patch"
 				mask: "click"
 				standard: { frame: "@buttonFrameColor", fill: "@buttonFillColor", font: @buttonFont }
 				down: { fill: "@buttonDownFillColor" }
 				caption: "Re-apply"
+			}
+			{
+				type: "button"
+				rounded: { 6, 6 }
+				bounds: { 196, 243, 156, 26 }
+				action: "@script.useCurrent"
+				hint: "Drop the stack and start a new one with this patch as its first layer"
+				mask: "click"
+				standard: { frame: "@buttonFrameColor", fill: "@buttonFillColor", font: @buttonFont }
+				down: { fill: "@buttonDownFillColor" }
+				disabled: { frame: "@disabledFrameColor", fill: "@buttonFillColor", font: @disabledButtonFont }
+				caption: "Start from this patch"
 			}
 		}
 	}

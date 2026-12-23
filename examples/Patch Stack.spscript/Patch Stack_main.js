@@ -27,6 +27,10 @@ if (!this.patchStack) {
 		// layer keeps its own mute, level and transpose.
 		linked: false,
 		outputTrim: 0, // dB that the stack is turned up or down, see the loudness section
+		// What the user changed on top of that, in dB: userLevel behind the soft clipper, by the Normalize button
+		// or by Synplant's Normalize Volume, and userDrive ahead of it, by Synplant's volume slider.
+		userLevel: 0,
+		userDrive: 0,
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
@@ -63,6 +67,8 @@ if (!this.patchStack) {
 	if (me.livePatchId === undefined) { me.livePatchId = 0; }
 	if (me.linked === undefined) { me.linked = false; }
 	if (me.outputTrim === undefined) { me.outputTrim = 0; }
+	if (me.userLevel === undefined) { me.userLevel = 0; }
+	if (me.userDrive === undefined) { me.userDrive = 0; }
 	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
 	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
 	if (!me.history) { me.history = {}; }
@@ -423,6 +429,11 @@ if (!this.patchStack) {
 	// slot.neutral is the branch volume a layer has with its knob at 50%, and me.outputTrim the change of level
 	// in dB. Both belong to the slot model, so that a rebuild that does not measure, as for a knob drag, gives
 	// the same patch.
+	//
+	// On top of that come me.userLevel and me.userDrive, which are never measured away. The Normalize button
+	// measures the whole stack as it stands, knobs included, and sets userLevel so that it comes to 0 dB. A
+	// change of the master volume or the clip gene from outside the panel is taken over as these two, see
+	// adoptOutsideLevel.
 	var BRANCH_VOLUME_DB = 40;                   // the span of a branch volume of 0 to 1
 	var MATCH_ROUNDS = 4;
 	var MATCH_TOLERANCE_DB = 0.2;
@@ -434,17 +445,27 @@ if (!this.patchStack) {
 	}
 	// `mix` holds what a measurement starts from: the placed slots, the branch volume the graft gave each of them
 	// (refs, by slot index) and the main layer's master volume and clip gene.
+	var hasLevelHelpers = (typeof rescaleVolumeAndClipAdjust === 'function' && typeof calcVolumeGain === 'function'
+			&& typeof calcVolumeParam === 'function' && typeof calcPreSoftClipGain === 'function'
+			&& typeof calcPostSoftClipGain === 'function');
+	function toDB(gain) { return 20 * Math.log(gain) / Math.LN10; }
+	function fromDB(dB) { return Math.pow(10, dB / 20); }
+	// The master volume and the clip gene for a change of `level` dB behind the clipper and `drive` dB ahead
+	// of it. Without the helpers of Synplant's main script both are left as they are.
+	function levelAndDrive(volume, clip, level, drive) {
+		if (!hasLevelHelpers) { return [volume, clip]; }
+		var result = (level !== 0 ? rescaleVolumeAndClipAdjust(volume, clip, fromDB(level)) : [volume, clip]);
+		if (drive !== 0) { result[0] = clamp(calcVolumeParam(calcVolumeGain(result[0]) * fromDB(drive)), 0, 1); }
+		return result;
+	}
 	// Writes the master volume, the clip gene and the branch volumes of the placed layers. A `level` overrides
-	// the knobs. Without the helper the level of the stack is left alone.
+	// the knobs and leaves out what the user changed, for measuring.
 	function applyLoudness(stack, mix, level) {
-		var volume = mix.volume, clip = mix.clip;
-		if (me.outputTrim !== 0 && typeof rescaleVolumeAndClipAdjust === 'function') {
-			var scaled = rescaleVolumeAndClipAdjust(volume, clip, Math.pow(10, me.outputTrim / 20));
-			volume = scaled[0];
-			clip = scaled[1];
-		}
-		stack.control.volume = volume;
-		stack.genome.adj_clip = clip;
+		var measuring = (level !== undefined);
+		var scaled = levelAndDrive(mix.volume, mix.clip, me.outputTrim + (measuring ? 0 : me.userLevel),
+				(measuring ? 0 : me.userDrive));
+		stack.control.volume = scaled[0];
+		stack.genome.adj_clip = scaled[1];
 		for (var i = 0; i < mix.placed.length; ++i) {
 			var slot = me.slots[mix.placed[i]];
 			stack.branches[slot.branchIndex].volume = branchVolume(mix.placed[i], level === undefined ? slot.level : level);
@@ -486,6 +507,78 @@ if (!this.patchStack) {
 		if (target !== null) { me.outputTrim = -target; }
 	}
 
+	var lastMix = null;                          // the mix of the stack in me.current
+
+	// True when `theirs` holds what `ours` holds, but for the top-level fields in `skip`. Numbers may differ by
+	// what the engine's single precision takes away.
+	function samePatch(ours, theirs, skip) {
+		if (typeof ours === 'number') {
+			return typeof theirs === 'number' && Math.abs(ours - theirs) <= 1e-5 * Math.max(1, Math.abs(ours));
+		}
+		if (ours === null || typeof ours !== 'object') { return ours === theirs; }
+		if (theirs === null || typeof theirs !== 'object') { return false; }
+		for (var key in ours) {
+			if (ours.hasOwnProperty(key) && !(skip && skip.hasOwnProperty(key)) && !samePatch(ours[key], theirs[key])) {
+				return false;
+			}
+		}
+		return true;
+	}
+	// A patch from outside the panel that differs from the stack only in its master volume and clip gene is the
+	// stack at another level: Synplant's volume slider or its Normalize Volume was used. The change is split
+	// into userLevel and userDrive, so that the next rebuild writes the same patch. Returns false for any other
+	// patch.
+	function adoptOutsideLevel(patch) {
+		if (!hasLevelHelpers || !me.current || !lastMix) { return false; }
+		var volume = patch.control.volume, clip = patch.genome.adj_clip;
+		patch.control.volume = me.current.control.volume;
+		patch.genome.adj_clip = me.current.genome.adj_clip;
+		// `id` is the identity of the patch in the host, which changes with every write.
+		var same = samePatch(me.current, patch, { id: 1, modified: 1, name: 1, path: 1 });
+		patch.control.volume = volume;
+		patch.genome.adj_clip = clip;
+		if (!same) { return false; }
+		var base = levelAndDrive(lastMix.volume, lastMix.clip, me.outputTrim, 0);
+		var basePre = calcPreSoftClipGain(base[1]), pre = calcPreSoftClipGain(clip);
+		var baseGain = calcVolumeGain(base[0]), gain = calcVolumeGain(volume);
+		if (!(baseGain > 0 && gain > 0)) { return false; }
+		me.userLevel = toDB(calcPostSoftClipGain(pre) / calcPostSoftClipGain(basePre));
+		me.userDrive = toDB(gain * pre / (baseGain * basePre));
+		me.current.control.volume = volume;
+		me.current.genome.adj_clip = clip;
+		return true;
+	}
+
+	// The patch that is loaded in Synplant can start a new stack, unless it is this panel's own stack.
+	var takeableId = null, takeable = false;
+	function canTakeLive() {
+		var id = getElementId('patch');
+		if (id !== takeableId) {
+			takeableId = id;
+			takeable = (me.stackPatchId == null || getElement('patch').patchId !== me.stackPatchId);
+		}
+		return takeable;
+	}
+	// Empties the layers and gives the first one the patch that is loaded in Synplant. The layer remembers the
+	// file for its folder, but its patch must not carry the path: the stack is built from it, and saving the
+	// stack would then write over the file.
+	function takeLivePatch() {
+		var patch = getElement('patch');
+		var path = (patch.path ? patch.path : null);
+		var parts = (path ? splitPath(path) : null);
+		delete patch.path;
+		for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i] = freshSlot(); }
+		var slot = me.slots[0];
+		slot.path = path;
+		slot.dir = (parts ? parts[0] : null);
+		slot.name = (patch.name && patch.name !== '') ? patch.name : (parts ? parts[1] : 'Patch');
+		slot.patch = patch;
+		me.mainIndex = 0;
+		me.userLevel = 0;
+		me.userDrive = 0;
+		if (me.linked) { copySourceToOthers(0); }
+	}
+
 	// `measure` is true for an edit that changes which patches sound. A knob drag and a restored model reuse
 	// the last measurement.
 	function buildStack(measure) {
@@ -507,6 +600,7 @@ if (!this.patchStack) {
 		var centerIndex = centerIndexOf(active);
 		var base = clonePatch(me.slots[centerIndex].patch);
 		var mix = { placed: [], refs: [], volume: base.control.volume, clip: base.genome.adj_clip };
+		lastMix = mix;
 		base.control.bulbMode = paramValue('bulbMode', 'layered');
 		base.control.wheelTarget = paramValue('wheelTarget', 'growth -');
 		base.control.atonality = detuneToAtonality(me.detune);
@@ -559,6 +653,7 @@ if (!this.patchStack) {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
 		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, outputTrim: me.outputTrim,
+			userLevel: me.userLevel, userDrive: me.userDrive,
 			spread: me.spread, detune: me.detune,
 			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId };
 	}
@@ -569,6 +664,8 @@ if (!this.patchStack) {
 		me.mainIndex = snap.mainIndex;
 		me.linked = !!snap.linked;
 		me.outputTrim = snap.outputTrim || 0;
+		me.userLevel = snap.userLevel || 0;
+		me.userDrive = snap.userDrive || 0;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
@@ -617,9 +714,13 @@ if (!this.patchStack) {
 	}
 
 	// With every layer cleared there is no stack to own: the silent patch is written, then let go, so that a
-	// patch the user loads next is not reported as out of sync.
+	// patch the user loads next is not reported as out of sync. What the user changed of its level goes with it.
 	function releaseEmptyStack() {
-		if (!hasPatches()) { me.current = null; }
+		if (!hasPatches()) {
+			me.current = null;
+			me.userLevel = 0;
+			me.userDrive = 0;
+		}
 	}
 
 	// One undo step + rebuild + live write, for discrete structural edits.
@@ -776,6 +877,10 @@ if (!this.patchStack) {
 	var OutOfSyncVar = createClass({
 		get: function () { return me.outOfSync ? 'true' : 'false'; },
 		set: function () {} });
+	// Shows the "Use current patch" button of the first layer while the panel is empty.
+	var UseCurrentVar = createClass({
+		get: function () { return (!me.outOfSync && !hasPatches() && canTakeLive()) ? 'true' : 'false'; },
+		set: function () {} });
 
 	// --- first-use rights notice --------------------------------------------------------------
 	// Shown once, app-wide: persisted via a preferences.* Cushy variable (survives reloads AND app
@@ -830,6 +935,12 @@ if (!this.patchStack) {
 				me.current.modified = false;
 				me.livePatchId = id;
 				me.outOfSync = false;
+				return;
+			}
+			if (adoptOutsideLevel(patch)) {
+				me.livePatchId = id;
+				me.outOfSync = false;
+				recordHistory(id);
 				return;
 			}
 			if (me.current) { me.outOfSync = true; }
@@ -900,6 +1011,29 @@ if (!this.patchStack) {
 			checked: function () { return me.linked; }
 		},
 
+		// Starts a new stack from the patch that is loaded in Synplant: from an empty panel, or from the
+		// out-of-sync notice in place of Re-apply.
+		useCurrent: {
+			execute: function () {
+				if (!canTakeLive()) { return; }
+				takeLivePatch();
+				commit('Patch Stack: start from patch');
+			},
+			enabled: function () { return canTakeLive(); }
+		},
+		// Brings the stack as it stands, level knobs included, to 0 dB.
+		normalize: {
+			execute: function () {
+				var v = (me.current ? measureVolume(me.current) : null);
+				if (v === null) { return; }
+				checkpoint('Patch Stack: normalize volume');
+				me.userLevel -= v;
+				buildStack();
+				writeLive();
+			},
+			enabled: function () { return hasLevelHelpers && activeIndices().length > 0; }
+		},
+
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
 		// re-taking ownership. writeLive stamps lastPatchId and clears outOfSync, so the overlay drops and
 		// editing resumes. With no active layers there is nothing to push, so just clear the flag.
@@ -943,6 +1077,7 @@ if (!this.patchStack) {
 		bulbDownNum: new BulbNumVar(CENTER_BRANCH),
 		bulbLeftNum: new BulbNumVar(SIDE_BRANCHES[0]),
 		bulbRightNum: new BulbNumVar(SIDE_BRANCHES[1]),
-		outOfSyncVisible: new OutOfSyncVar()
+		outOfSyncVisible: new OutOfSyncVar(),
+		useCurrentVisible: new UseCurrentVar()
 	});
 })();
