@@ -31,11 +31,12 @@ if (!this.patchStack) {
 		// Volume, and userDrive ahead of it, by Synplant's volume slider.
 		userLevel: 0,
 		userDrive: 0,
+		mainPatch: null, // the main layer's patch of the last build: userLevel and userDrive belong to it
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
-		// True while the stack was made from the patch that was loaded when the panel opened and has not been
-		// written: Synplant still holds that patch as it was, and the first edit writes the stack.
+		// True while the first layer only shows the patch that is loaded in Synplant: Synplant still holds that
+		// patch as it was, and the stack in `current` is not measured. The first edit measures and writes it.
 		borrowed: false,
 		stackPatchId: null, // stable across the session so knob/level edits smooth instead of retriggering
 		stackSeedId: null,
@@ -73,6 +74,7 @@ if (!this.patchStack) {
 	if (me.userLevel === undefined) { me.userLevel = 0; }
 	if (me.borrowed === undefined) { me.borrowed = false; }
 	if (me.userDrive === undefined) { me.userDrive = 0; }
+	if (me.mainPatch === undefined) { me.mainPatch = null; }
 	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
 	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
 	if (!me.history) { me.history = {}; }
@@ -497,7 +499,8 @@ if (!this.patchStack) {
 	// the same patch.
 	//
 	// On top of that come me.userLevel and me.userDrive, which are never measured away. A change of the master
-	// volume or the clip gene from outside the panel is taken over as these two, see adoptOutsideLevel.
+	// volume or the clip gene from outside the panel is taken over as these two, see adoptOutsideLevel. They
+	// belong to the main layer's patch, and buildStack drops them when the stack is built around another one.
 	var BRANCH_VOLUME_DB = 40;                   // the span of a branch volume of 0 to 1
 	var MATCH_ROUNDS = 4;
 	var MATCH_TOLERANCE_DB = 0.2;
@@ -644,14 +647,16 @@ if (!this.patchStack) {
 	}
 	// A panel without a stack of its own shows the patch that is loaded in Synplant.
 	function followsLive() { return me.borrowed || (!me.current && !hasPatches()); }
-	// Shows the patch that is loaded in Synplant as the first layer without changing it: the stack is built and
-	// measured, and it is remembered under the identity of the loaded patch, so that undoing the first edit
-	// comes back here. A loaded patch that was shown before needs no memory: coming back to it shows it again.
+	// Shows the patch that is loaded in Synplant as the first layer without changing it. The stack is built for
+	// the layer's position, but not measured: this runs for every change the user makes to the patch in
+	// Synplant, and measuring is what takes time. It is remembered under the identity of the loaded patch, so
+	// that undoing the first edit comes back here. A loaded patch that was shown before needs no memory: coming
+	// back to it shows it again.
 	function borrowLivePatch() {
 		var id = getElementId('patch');
 		if (me.borrowed) { forgetHistory(me.livePatchId); }
 		takeLivePatch();
-		buildStack(true);
+		buildStack(false);
 		me.borrowed = true;
 		me.livePatchId = id;
 		me.lastPatchId = id;
@@ -660,8 +665,8 @@ if (!this.patchStack) {
 		liveIsKept = true;
 	}
 
-	// `measure` is true for an edit that changes which patches sound. A knob drag and a restored model reuse
-	// the last measurement.
+	// `measure` is true for an edit that changes which patches sound, and for the first edit of a stack that
+	// only showed the loaded patch. A knob drag and a restored model reuse the last measurement.
 	function buildStack(measure) {
 		var b;
 		for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i].branchIndex = -1; }
@@ -682,8 +687,16 @@ if (!this.patchStack) {
 		var base = clonePatch(me.slots[centerIndex].patch);
 		var mix = { placed: [], refs: [], volume: base.control.volume, clip: base.genome.adj_clip };
 		lastMix = mix;
+		if (measure && me.slots[centerIndex].patch !== me.mainPatch) {
+			me.userLevel = 0;
+			me.userDrive = 0;
+		}
+		me.mainPatch = me.slots[centerIndex].patch;
 		base.control.bulbMode = paramValue('bulbMode', 'layered');
 		base.control.wheelTarget = paramValue('wheelTarget', 'growth -');
+		// The wheel shortens every branch here. A main patch that carries a raised wheel would leave the branches
+		// too short to graft a layer onto, so the stack starts with the wheel down.
+		base.control.modWheel = 0.0;
 		base.control.atonality = detuneToAtonality(me.detune);
 		base.control.rotation = 0.0;
 		base.genome.adj_pan = spreadToAdjPan(me.spread);
@@ -733,10 +746,12 @@ if (!this.patchStack) {
 	function snapshotState() {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
+		// A stack that was saved carries the name and the path of its file until the next rebuild.
+		var file = ((me.current && me.current.path) ? { path: me.current.path, name: me.current.name } : null);
 		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, outputTrim: me.outputTrim,
-			userLevel: me.userLevel, userDrive: me.userDrive, borrowed: me.borrowed,
+			userLevel: me.userLevel, userDrive: me.userDrive, mainPatch: me.mainPatch, borrowed: me.borrowed,
 			spread: me.spread, detune: me.detune,
-			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId };
+			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId, file: file };
 	}
 	// Restore a snapshot into the live model and deterministically rebuild me.current so later scalar edits
 	// mutate the right object. Does NOT setElement: the host already holds the restored patch.
@@ -747,12 +762,17 @@ if (!this.patchStack) {
 		me.outputTrim = snap.outputTrim || 0;
 		me.userLevel = snap.userLevel || 0;
 		me.userDrive = snap.userDrive || 0;
+		me.mainPatch = snap.mainPatch || null;
 		me.borrowed = !!snap.borrowed;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
 		me.stackSeedId = snap.stackSeedId;
 		buildStack();
+		if (snap.file && me.current) {
+			me.current.path = snap.file.path;
+			me.current.name = snap.file.name;
+		}
 		releaseEmptyStack();
 	}
 	// Memoize the current slot model under a written identity, evicting the oldest when the map is full.
@@ -823,11 +843,13 @@ if (!this.patchStack) {
 	// --- variable setters ---------------------------------------------------------------------
 	// Setters normalize GUI input into persistent state, then either patch the live stack directly or
 	// rebuild when grafting input changes. Knob undo checkpoints are created once per gesture by *Var.
+	// A stack that only showed the loaded patch is not measured yet (me.borrowed), so its first edit measures.
 
 	function setLevel(index, value) {
 		var level = clamp(+value, 0, 1);
 		if (!(level >= 0 && level <= 1)) { level = 0.5; }
 		me.slots[index].level = level;
+		if (me.borrowed) { buildStack(true); }
 		var bi = me.slots[index].branchIndex;
 		if (me.current && bi >= 0) { me.current.branches[bi].volume = branchVolume(index, level); writeLive(); }
 	}
@@ -837,19 +859,20 @@ if (!this.patchStack) {
 		var transpose = Math.round(+value);
 		if (!(transpose >= -24 && transpose <= 24)) { transpose = 0; }
 		me.slots[index].transpose = clamp(transpose, -24, 24);
-		buildStack(); writeLive();   // transpose feeds the graft, so the stack must be rebuilt
+		buildStack(me.borrowed); writeLive();   // transpose feeds the graft, so the stack must be rebuilt
 	}
 	function setSpread(value) {
 		var spread = clamp(+value, 0, 1);
 		if (!(spread >= 0 && spread <= 1)) { spread = 0.5; }
 		me.spread = spread;
+		if (me.borrowed) { buildStack(true); }
 		if (me.current) { me.current.genome.adj_pan = spreadToAdjPan(spread); writeLive(); }
 	}
 	function setDetune(value) {
 		var detune = clamp(+value, 0, 1);
 		if (!(detune >= 0 && detune <= 1)) { detune = 0.0; }
 		me.detune = detune;
-		if (me.current) { buildStack(); writeLive(); }
+		if (me.current) { buildStack(me.borrowed); writeLive(); }
 	}
 	function setEnabled(index, value) {
 		me.slots[index].enabled = (value >= 0.5);
@@ -1022,6 +1045,8 @@ if (!this.patchStack) {
 				me.current.modified = false;
 				me.livePatchId = id;
 				me.outOfSync = false;
+				// Undo returns to the saved patch under this identity.
+				recordHistory(id);
 				return;
 			}
 			if (adoptOutsideLevel(patch)) {
@@ -1086,11 +1111,17 @@ if (!this.patchStack) {
 			execute: function (params) {
 				if (me.linked) {
 					for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i] = freshSlot(); }
-					commit('Patch Stack: clear layers');
 				} else {
 					me.slots[+params] = freshSlot();
-					commit('Patch Stack: clear layer');
 				}
+				// A layer that only showed the loaded patch is emptied without a write: the panel has not changed
+				// that patch, and it stays as it is. The empty panel is remembered for it.
+				if (me.borrowed && !hasPatches()) {
+					releaseEmptyStack();
+					recordHistory(me.livePatchId);
+					return;
+				}
+				commit(me.linked ? 'Patch Stack: clear layers' : 'Patch Stack: clear layer');
 			},
 			enabled: function (params) { return me.linked ? hasPatches() : !!me.slots[+params].patch; }
 		},

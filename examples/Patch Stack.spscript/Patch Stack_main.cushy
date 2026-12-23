@@ -360,26 +360,26 @@ autoexecs: {
 			{
 				type: "rectangle"
 				rounded: { 12, 12 }
-				bounds: { 50, 165, 340, 112 }
+				bounds: { 50, 151, 340, 112 }
 				fill: "@cardColor"
 			}
 			{
 				type: "caption"
-				bounds: { 66, 179, 308, 20 }
+				bounds: { 66, 165, 308, 20 }
 				align: "middle center"
 				font: @noticeFont
 				text: "Out of sync"
 			}
 			{
 				type: "caption"
-				bounds: { 58, 203, 324, 16 }
+				bounds: { 58, 189, 324, 16 }
 				align: "middle center"
 				font: @smallFont
 				text: "The patch was changed outside Patch Stack."
 			}
 			{
 				type: "caption"
-				bounds: { 58, 220, 324, 16 }
+				bounds: { 58, 206, 324, 16 }
 				align: "middle center"
 				font: @smallFont
 				text: "Re-apply your stack, or start a new one from this patch."
@@ -387,7 +387,7 @@ autoexecs: {
 			{
 				type: "button"
 				rounded: { 6, 6 }
-				bounds: { 88, 243, 100, 26 }
+				bounds: { 88, 229, 100, 26 }
 				action: "@script.reapply"
 				hint: "Rebuild the stack from the slots and overwrite the live patch"
 				mask: "click"
@@ -398,7 +398,7 @@ autoexecs: {
 			{
 				type: "button"
 				rounded: { 6, 6 }
-				bounds: { 196, 243, 156, 26 }
+				bounds: { 196, 229, 156, 26 }
 				action: "@script.useCurrent"
 				hint: "Drop the stack and start a new one with this patch as its first layer"
 				mask: "click"
