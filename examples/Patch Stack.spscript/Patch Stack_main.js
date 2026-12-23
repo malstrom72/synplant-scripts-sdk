@@ -268,13 +268,21 @@ if (!this.patchStack) {
 		}
 		return paths;
 	}
-	// The factory patches, or none when they are not installed.
+	// The factory patches, or none when they are not installed. Synplant 2.0 installs them all in one "All"
+	// folder, next to folders that hold the same patches by category, by creator and by package. A layer that
+	// gets a patch from "All" stays there, so that its next random pick is again from every patch. Without
+	// that folder, every patch below the factory folder counts.
 	function listFactoryPatches() {
-		try {
-			return listPatchesDeep(DIRS.PATCHES + 'Synplant Patches');
-		} catch (e) {
-			return [];
+		function tryList(list, folder) {
+			try {
+				return list(folder);
+			} catch (e) {
+				return [];
+			}
 		}
+		var root = DIRS.PATCHES + 'Synplant Patches';
+		var all = tryList(listPatches, root + DIR_SLASH + 'All');
+		return (all.length > 0 ? all : tryList(listPatchesDeep, root));
 	}
 
 	// Gives the other layers the patch of this one. buildStack clones a layer's patch before changing it, so the
