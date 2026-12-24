@@ -1,0 +1,27 @@
+/**
+ * The background of a 24 pixels high button that may join a neighbour. The outline runs past the tile on a joined
+ * side, so that only the outer corners of a row of joined buttons are rounded.
+ *
+ * @param {number} w         - button width in pixels
+ * @param {number} joinLeft  - 1 when another button joins on the left, else 0
+ * @param {number} joinRight - 1 when another button joins on the right, else 0
+ * @param {color}  fill      - button colour
+ * @param {color}  line      - outline and divider colour
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,$w,24
+
+x0 = {$joinLeft > 0 ? -8 : 0.5}
+x1 = {$joinRight > 0 ? $w + 8 : $w - 0.5}
+
+fill $fill
+pen $line width:1
+RECT $x0,0.5,{$x1 - $x0},23 rounded:5
+
+// Divider towards the next button.
+if {$joinRight > 0} [
+	pen none
+	fill $line
+	RECT {$w - 1},1,1,22
+]

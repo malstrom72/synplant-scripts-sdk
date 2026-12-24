@@ -241,11 +241,14 @@ function graftPatchOntoBranch(targetPatch, sourcePatch, branchIndex, allowTarget
 		sourceWetAmount = scale(sourceEffect, 0, -1, sourceWetAmount, 0);
 	}
 
+	// At either end of the target's effect range the mix gene has no influence, so the source's amount is kept.
 	var targetEffect = targetPatch.control.effect * 2 - 1;
-	if (targetEffect >= 0) {
-		sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1);
-	} else {
-		sourceWetAmount = sourceWetAmount / (1 + targetEffect);
+	if (1 - Math.abs(targetEffect) >= 1e-6) {
+		if (targetEffect >= 0) {
+			sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1);
+		} else {
+			sourceWetAmount = sourceWetAmount / (1 + targetEffect);
+		}
 	}
 	sourceGenome.rvb_mix = clamp(sourceWetAmount, 0, 1);
 

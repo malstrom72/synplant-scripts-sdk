@@ -1,0 +1,21 @@
+/**
+ * The card of a layer, with a soft shadow below it. The image is 2 pixels higher than the card.
+ *
+ * @param {number} w      - card width in pixels
+ * @param {number} h      - card height in pixels
+ * @param {color}  color  - card colour
+ * @param {color}  shadow - shadow colour, drawn faintly
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,$w,{$h + 2}
+
+pen none
+context [
+	fill $shadow opacity:0.06
+	RECT 0,2,$w,$h rounded:10
+	fill $shadow opacity:0.05
+	RECT 0,1,$w,$h rounded:10
+]
+fill $color
+RECT 0,0,$w,$h rounded:10

@@ -1,0 +1,15 @@
+/**
+ * An on/off switch: a pill with a white thumb, on the right when on.
+ *
+ * @param {number} on    - 1 or 0
+ * @param {color}  color - pill colour
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,32,18
+
+pen none
+fill $color
+RECT 0,0,32,18 rounded:9
+fill #FFFFFF
+ELLIPSE {$on > 0 ? 23 : 9},9,6.5

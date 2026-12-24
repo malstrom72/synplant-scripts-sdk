@@ -1,0 +1,15 @@
+/**
+ * The window background: a soft gradient from top to bottom.
+ *
+ * @param {number} w    - width in pixels
+ * @param {number} h    - height in pixels
+ * @param {color}  from - colour at the top
+ * @param {color}  to   - colour at the bottom
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,$w,$h
+
+pen none
+fill gradient:[linear 0,0,0,$h from:$from to:$to]
+RECT 0,0,$w,$h

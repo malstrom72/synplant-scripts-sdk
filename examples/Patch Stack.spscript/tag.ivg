@@ -1,0 +1,23 @@
+/**
+ * A pill with one word in small capitals: filled when `on` is 1, an outline when it is 0.
+ *
+ * @param {string} label     - the word
+ * @param {number} on        - 1 or 0
+ * @param {color}  color     - fill, or outline
+ * @param {color}  textColor - colour of the word
+ */
+
+format IVG-2 requires:ImpD-1
+bounds 0,0,42,18
+
+if {$on > 0} [
+	pen none
+	fill $color
+	RECT 0,0,42,18 rounded:9
+] else:[
+	fill none
+	pen $color width:1
+	RECT 0.5,0.5,41,17 rounded:8.5
+]
+font sans-serif size:9 color:$textColor tracking:0.1
+TEXT at:21,12.3 anchor:center $label
