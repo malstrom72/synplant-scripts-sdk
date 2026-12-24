@@ -849,7 +849,9 @@ if (!this.patchStack) {
 		var level = clamp(+value, 0, 1);
 		if (!(level >= 0 && level <= 1)) { level = 0.5; }
 		me.slots[index].level = level;
-		if (me.borrowed) { buildStack(true); }
+		// The knob of a layer that does not sound writes nothing, so it must not measure either: me.borrowed would
+		// stay set, and every step of the drag would measure again.
+		if (me.borrowed && isLive(index)) { buildStack(true); }
 		var bi = me.slots[index].branchIndex;
 		if (me.current && bi >= 0) { me.current.branches[bi].volume = branchVolume(index, level); writeLive(); }
 	}
