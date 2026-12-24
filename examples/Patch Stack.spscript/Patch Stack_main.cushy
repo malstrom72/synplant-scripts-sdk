@@ -112,7 +112,7 @@ autoexecs: {
 
 // A ring knob with its value inside and its label below. The knob view on top takes the mouse and draws
 // nothing itself.
-@begin ringKnob(x, y, size, radius, thickness, textSize, labelSize, trackName, arcName, labelName, dimName, variable, text, live, min, max, center, default, label, hint)
+@begin ringKnob(x, y, size, radius, thickness, textSize, labelSize, trackName, arcName, labelName, dimName, variable, text, live, min, max, center, defaultValue, label, hint)
 	{
 		type: "vector"
 		bounds: { @x, @y, @size, @size + 16 }
@@ -144,7 +144,7 @@ autoexecs: {
 		bounds: { @x, @y, @size, @size }
 		variable: @variable
 		range: { @min, @max }
-		default: @default
+		default: @defaultValue
 		sweep: { -135, 270 }
 		hint: "@hint = [var]@text[/var]"
 	}
