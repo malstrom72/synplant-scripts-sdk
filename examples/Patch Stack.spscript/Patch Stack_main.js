@@ -35,6 +35,7 @@ if (!this.patchStack) {
 		spread: 0.5,   // UI spread amount; maps to adj_pan 0.0..0.5
 		detune: 0.0,   // UI detune: first half is atonality, second half adds layer pitch spread
 		current: null, // built stack patch (also written live)
+		mix: null, // what the stack in `current` was mixed from, see buildStack
 		// True while the first layer only shows the patch that is loaded in Synplant: Synplant still holds that
 		// patch as it was, and the stack in `current` is not measured. The first edit measures and writes it.
 		borrowed: false,
@@ -565,8 +566,6 @@ if (!this.patchStack) {
 		if (target !== null) { me.outputTrim = -target; }
 	}
 
-	var lastMix = null;                          // the mix of the stack in me.current
-
 	// True when `theirs` holds what `ours` holds, but for the top-level fields in `skip`. Numbers may differ by
 	// what the engine's single precision takes away.
 	function samePatch(ours, theirs, skip) {
@@ -587,7 +586,7 @@ if (!this.patchStack) {
 	// into userLevel and userDrive, so that the next rebuild writes the same patch. Returns false for any other
 	// patch.
 	function adoptOutsideLevel(patch) {
-		if (!hasLevelHelpers || !me.current || !lastMix) { return false; }
+		if (!hasLevelHelpers || !me.current || !me.mix) { return false; }
 		var volume = patch.control.volume, clip = patch.genome.adj_clip;
 		patch.control.volume = me.current.control.volume;
 		patch.genome.adj_clip = me.current.genome.adj_clip;
@@ -596,7 +595,7 @@ if (!this.patchStack) {
 		patch.control.volume = volume;
 		patch.genome.adj_clip = clip;
 		if (!same) { return false; }
-		var base = levelAndDrive(lastMix.volume, lastMix.clip, me.outputTrim, 0);
+		var base = levelAndDrive(me.mix.volume, me.mix.clip, me.outputTrim, 0);
 		var basePre = calcPreSoftClipGain(base[1]), pre = calcPreSoftClipGain(clip);
 		var baseGain = calcVolumeGain(base[0]), gain = calcVolumeGain(volume);
 		if (!(baseGain > 0 && gain > 0)) { return false; }
@@ -679,7 +678,7 @@ if (!this.patchStack) {
 		// What a measurement starts from: the placed slots, the branch volume the graft gave each of them (refs, by
 		// slot index) and the main layer's master volume and clip gene.
 		var mix = { placed: [], refs: [], volume: base.control.volume, clip: base.genome.adj_clip };
-		lastMix = mix;
+		me.mix = mix;
 		if (measure && me.slots[centerIndex].patch !== me.mainPatch) {
 			me.userLevel = 0;
 			me.userDrive = 0;
@@ -775,6 +774,12 @@ if (!this.patchStack) {
 		}
 	}
 
+	// A knob that writes nothing changes the model of the live patch, so undoing a later edit must bring back the
+	// knob as it was then.
+	function updateSnapshot() {
+		if (me.history[me.livePatchId] !== undefined) { recordHistory(me.livePatchId); }
+	}
+
 	function forgetHistory(id) {
 		if (me.history[id] === undefined) { return; }
 		delete me.history[id];
@@ -793,8 +798,11 @@ if (!this.patchStack) {
 	// setElement copies our object into the engine, so me.current stays ours.
 	// A write of a knob drag after its first replaces a patch that undo cannot return to, so that patch's
 	// snapshot is dropped and a long drag cannot push the patch from before the drag out of the history.
+	// Without a stack nothing is written, and only the snapshot of the live patch is updated.
 	function writeLive() {
-		if (me.current) {
+		if (!me.current) {
+			updateSnapshot();
+		} else {
 			if (!liveIsKept) { forgetHistory(me.livePatchId); }
 			me.current.modified = true;
 			me.borrowed = false;
@@ -825,9 +833,10 @@ if (!this.patchStack) {
 		releaseEmptyStack();
 	}
 
-	// Saves one undo step for each drag of a knob: `knob` is the GUI variable, whose touch clears savedUndo.
+	// Saves one undo step for each drag of a knob: `knob` is the GUI variable, whose touch clears savedUndo. Without a
+	// stack a knob writes nothing, so there is nothing to undo.
 	function beginKnobWrite(knob, description) {
-		if (!knob.savedUndo) { checkpoint(description); knob.savedUndo = true; }
+		if (me.current && !knob.savedUndo) { checkpoint(description); knob.savedUndo = true; }
 	}
 
 	// --- variable setters ---------------------------------------------------------------------
@@ -835,15 +844,17 @@ if (!this.patchStack) {
 	// rebuild when grafting input changes. Knob undo checkpoints are created once per gesture by *Var.
 	// A stack that only showed the loaded patch is not measured yet (me.borrowed), so its first edit measures.
 
-	function setLevel(index, value) {
+	function setLevel(knob, value) {
+		var slot = me.slots[knob.i];
 		var level = clamp(+value, 0, 1);
 		if (!(level >= 0 && level <= 1)) { level = 0.5; }
-		me.slots[index].level = level;
-		// The knob of a layer that does not sound writes nothing, so it must not measure either: me.borrowed would
-		// stay set, and every step of the drag would measure again.
-		if (me.borrowed && isLive(index)) { buildStack(true); }
-		var bi = me.slots[index].branchIndex;
-		if (me.current && bi >= 0) { me.current.branches[bi].volume = branchVolume(index, level); writeLive(); }
+		slot.level = level;
+		// The knob of a layer that does not sound writes nothing, so it neither saves an undo step nor measures.
+		if (slot.branchIndex < 0) { updateSnapshot(); return; }
+		beginKnobWrite(knob, 'Patch Stack: layer level');
+		if (me.borrowed) { buildStack(true); }
+		me.current.branches[slot.branchIndex].volume = branchVolume(knob.i, level);
+		writeLive();
 	}
 	function setTranspose(index, value) {
 		// Cushy may pass knob values as strings. Coerce explicitly for compatibility with the public
@@ -858,13 +869,15 @@ if (!this.patchStack) {
 		if (!(spread >= 0 && spread <= 1)) { spread = 0.5; }
 		me.spread = spread;
 		if (me.borrowed) { buildStack(true); }
-		if (me.current) { me.current.genome.adj_pan = spreadToAdjPan(spread); writeLive(); }
+		if (me.current) { me.current.genome.adj_pan = spreadToAdjPan(spread); }
+		writeLive();
 	}
 	function setDetune(value) {
 		var detune = clamp(+value, 0, 1);
 		if (!(detune >= 0 && detune <= 1)) { detune = 0.0; }
 		me.detune = detune;
-		if (me.current) { buildStack(me.borrowed); writeLive(); }
+		if (me.current) { buildStack(me.borrowed); }
+		writeLive();
 	}
 	function setEnabled(index, value) {
 		me.slots[index].enabled = (value >= 0.5);
@@ -880,7 +893,7 @@ if (!this.patchStack) {
 	// undo checkpoint per gesture (touch resets the flag at gesture start) then writes the live patch.
 	var LevelVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
 		get: function () { return me.slots[this.i].level; },
-		set: function (v) { beginKnobWrite(this, 'Patch Stack: layer level'); setLevel(this.i, v); },
+		set: function (v) { setLevel(this, v); },
 		touch: function () { this.savedUndo = false; } });
 	var TransposeVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
 		get: function () { return me.slots[this.i].transpose; },
@@ -1140,13 +1153,8 @@ if (!this.patchStack) {
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
 		// re-taking ownership. writeLive stamps lastPatchId and clears outOfSync, so the overlay drops and
-		// editing resumes. With no active layers there is nothing to push, so just clear the flag.
-		reapply: function () {
-			if (activeIndices().length === 0) { me.outOfSync = false; return; }
-			checkpoint('Patch Stack: re-apply stack');
-			buildStack(true);
-			writeLive();
-		},
+		// editing resumes. With every layer muted the silent stack is written.
+		reapply: function () { commit('Patch Stack: re-apply stack'); },
 
 		slotEnable: {
 			execute: function (params) { setEnabled(+params, me.slots[+params].enabled ? 0 : 1); },
