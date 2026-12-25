@@ -1,4 +1,4 @@
-// Patch Stack_main.js - GUI engine for the Patch Stack generator.
+// GUI engine for the Patch Stack generator.
 //
 // Live direct-edit: the panel builds a Layered stack patch from up to 3 source patches and writes it
 // straight to the live patch via setElement. Discrete edits create undo steps before rebuilding;
@@ -7,9 +7,9 @@
 // Reconciliation: patch.identity changes from our own writes, host undo/redo, saves, loads, and main
 // UI edits. We keep a bounded identity->slot-model history for every patch this panel writes during
 // the current engine session. If host undo/redo returns to one of those identities, we restore the
-// matching private model and stay in sync; save/metadata echoes with the same patchId also stay in
-// sync. Unknown identities show out-of-sync because the slot model cannot be reconstructed from the
-// generated patch.
+// matching private model and stay in sync. A save of the stack and a change of only its level stay in
+// sync too, and a panel without a stack of its own follows the loaded patch. Any other patch shows
+// out-of-sync, because the slot model cannot be reconstructed from the generated patch.
 //
 // Vendors the grafting helpers from snippets/grafting.js. ES3 style.
 
@@ -44,9 +44,8 @@ if (!this.patchStack) {
 		livePatchId: 0, // latest patch.identity written by Patch Stack and matching the current slot model
 		outOfSync: false, // true once the live patch has been changed outside the panel (undo/redo, load, main-UI edit)
 		// identity -> slot-model snapshot for every patch this panel has written this session. Host undo/redo
-		// restore the exact patch.identity we wrote (verified: they do not mint fresh ids), so on a returning
-		// identity we can restore the matching UI instead of detaching. In-memory only: after save/reload it
-		// is gone and identities are re-minted, which is fine -- there is nothing to reconcile against then.
+		// restore the exact patch.identity we wrote, so on a returning identity we can restore the matching UI
+		// instead of detaching. In-memory only: closing the window clears it.
 		history: {},
 		historyOrder: [] // insertion order of history keys, for bounded eviction (identities are monotonic)
 	};
@@ -55,8 +54,8 @@ if (!this.patchStack) {
 (function () {
 	var me = this.patchStack;
 
-	// State migration: the patchStack object persists across reloads, so slots saved before newer
-	// fields existed can lack them. Backfill missing keys and repair non-finite numeric values.
+	// The patchStack object persists across reloads, so it can lack fields that this script expects or hold
+	// numbers out of range. Both get their defaults here.
 	var migrateDefaults = freshSlot();
 	for (var mi = 0; mi < me.slots.length; ++mi) {
 		var migrateSlot = me.slots[mi];
@@ -64,9 +63,6 @@ if (!this.patchStack) {
 		if (!(migrateSlot.transpose >= -24 && migrateSlot.transpose <= 24)) { migrateSlot.transpose = 0; }
 		if (!(migrateSlot.level >= 0 && migrateSlot.level <= 1)) { migrateSlot.level = 0.5; }
 	}
-	// Top-level field added after the persisted object existed: backfill so a reload of an older state
-	// starts in sync rather than reading `undefined` (which would render as a hidden overlay anyway, but
-	// keep the flag a real boolean for the writeLive/refresh logic below).
 	if (me.outOfSync === undefined) { me.outOfSync = false; }
 	if (me.livePatchId === undefined) { me.livePatchId = 0; }
 	if (me.linked === undefined) { me.linked = false; }
@@ -75,8 +71,6 @@ if (!this.patchStack) {
 	if (me.borrowed === undefined) { me.borrowed = false; }
 	if (me.userDrive === undefined) { me.userDrive = 0; }
 	if (me.mainPatch === undefined) { me.mainPatch = null; }
-	// Reconciliation history added after the persisted object existed: a reload starts with an empty map
-	// (nothing to reconcile against yet -- the first write repopulates it) rather than reading undefined.
 	if (!me.history) { me.history = {}; }
 	if (!me.historyOrder) { me.historyOrder = []; }
 	if (!(me.spread >= 0 && me.spread <= 1)) { me.spread = 0.5; }
@@ -203,7 +197,7 @@ if (!this.patchStack) {
 		var targetVolume = toDecibel(calcVolumeGain(targetPatch.control.volume));
 		var sourceBranch = sourcePatch.branches[sourceBranchIndex];
 		var spawnedSourcePatch = spawnPatch(sourcePatch, sourceBranchIndex);
-		// Align source to the branch's pitch, plus the optional per-layer transpose -- both are octave
+		// Align source to the branch's pitch, plus the optional per-layer transpose. Both are octave
 		// offsets on the source genome, so they fold into one retune (no separate call). sourceRetune
 		// (octaves) = source total pitch (pitchAdjust + tuning) - target's - branch positional pitch
 		// (0 in layered) + transposeOcts (octaves, may be fractional). The while-loops + targetRetune
@@ -431,9 +425,8 @@ if (!this.patchStack) {
 	// --- coined-name generator ----------------------------------------------------------------
 	// Names the stack after its active sources. Layers that all hold one patch give that patch's name, followed
 	// by "Stack" when more than one of them sounds. Different patches give one word each, title-cased: the first
-	// significant word of the name that no earlier layer gave. Pure cosmetics -- carries no attribution (that's
-	// parked, see PROBABLY-BAD-IDEA-naming-and-attribution). Regenerated on every structural rebuild, so it does
-	// NOT yet survive a manual rename.
+	// significant word of the name that no earlier layer gave. Every rebuild names the stack again, so a manual
+	// rename does not last.
 	var NAME_STOP = { of: 1, the: 1, a: 1, an: 1, and: 1, in: 1, on: 1, to: 1, for: 1, with: 1, my: 1, by: 1, no: 1 };
 	// The title of a patch name such as "Air Accordian (#slow #pad) [Solar Fields]": without the tags and the
 	// author.
@@ -510,8 +503,6 @@ if (!this.patchStack) {
 		var v = analyzePatchAudio(patch, 60, 127, 2, 2, false, true, 44100).volume;
 		return (v > -60 && v < 60) ? v : null;
 	}
-	// `mix` holds what a measurement starts from: the placed slots, the branch volume the graft gave each of them
-	// (refs, by slot index) and the main layer's master volume and clip gene.
 	var hasLevelHelpers = (typeof rescaleVolumeAndClipAdjust === 'function' && typeof calcVolumeGain === 'function'
 			&& typeof calcVolumeParam === 'function' && typeof calcPreSoftClipGain === 'function'
 			&& typeof calcPostSoftClipGain === 'function');
@@ -685,6 +676,8 @@ if (!this.patchStack) {
 		if (!me.slots[me.mainIndex].patch) { me.mainIndex = active[0]; }
 		var centerIndex = centerIndexOf(active);
 		var base = clonePatch(me.slots[centerIndex].patch);
+		// What a measurement starts from: the placed slots, the branch volume the graft gave each of them (refs, by
+		// slot index) and the main layer's master volume and clip gene.
 		var mix = { placed: [], refs: [], volume: base.control.volume, clip: base.genome.adj_clip };
 		lastMix = mix;
 		if (measure && me.slots[centerIndex].patch !== me.mainPatch) {
@@ -738,11 +731,8 @@ if (!this.patchStack) {
 
 	// --- reconciliation snapshots -------------------------------------------------------------
 	// Capture the slot model that produced the current stack, keyed later by the written patch identity.
-	// slot.patch is a loaded source patch that buildStack never mutates (it clonePatch-es the base), so we
-	// SHARE the reference rather than deep-copying the large patch object -- the snapshot stays cheap.
-	// A slot's own enumerable fields are exactly the freshSlot() shape, so a whole-slot shallow copy is
-	// equivalent to listing them and stays in sync if freshSlot gains a field. Object.assign is available
-	// here (also used by the public-interface block below). The copy shares the immutable `patch` reference.
+	// The slot copies are shallow and share slot.patch: buildStack clones the patch it changes, so a loaded
+	// source patch is never mutated, and the snapshot stays cheap.
 	function snapshotState() {
 		var slots = [];
 		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
@@ -959,11 +949,9 @@ if (!this.patchStack) {
 	var SpreadTextVar = createClass({ get: function () { return Math.round((+me.spread) * 100) + '%'; }, set: function () {} });
 	var DetuneTextVar = createClass({ get: function () { return Math.round((+me.detune) * 100) + '%'; }, set: function () {} });
 
-	// Bulb diagram: a static `bulb.ivg` (file:) draws the dial (ring, ticks, L/R labels, hub) and reads,
-	// per position, one colour and one layer-number through `bindings:`. Each position resolves to the
-	// active slot there -- its colour + 1-based number -- or to transparent/"" when empty/muted, so
-	// muted layers simply vanish. No JS-generated IVG and no per-frame string building: the file is
-	// fixed, only the bound values change, and the view re-reads the bindings live.
+	// Bulb diagram: `bulb.ivg` draws the dial and reads one colour and one layer number for each position
+	// through `bindings:`. A position gives the colour and the 1-based number of the live layer there, or
+	// transparent and 0 when there is none, so muted layers vanish.
 	var BULB_COLORS = ['#1cb89b', '#e78a3c', '#c75f95'];  // Petrol layer trio (matches the slot badges)
 	var BULB_TRANSPARENT = '#00000000';
 	function slotAtBranch(branch) {
@@ -982,7 +970,7 @@ if (!this.patchStack) {
 
 	// Drives the out-of-sync overlay's group `visibility:` ("true"/"false"). When true the overlay's
 	// nop `click` view swallows every click so the locked controls underneath can't clobber the live
-	// patch, and the Re-apply button (drawn on top of it) stays hittable.
+	// patch, and the two buttons drawn on top of it stay hittable.
 	var OutOfSyncVar = createClass({
 		get: function () { return me.outOfSync ? 'true' : 'false'; },
 		set: function () {} });
@@ -994,9 +982,7 @@ if (!this.patchStack) {
 	// --- first-use rights notice --------------------------------------------------------------
 	// Shown once, app-wide: persisted via a preferences.* Cushy variable (survives reloads AND app
 	// restarts, unlike the in-memory script state), so it appears the first time Patch Stack is opened
-	// and never again. Patch Stack composes a derivative of other creators' patches, so this is the
-	// responsibility half of attribution (the credit half is parked for the 2.5 author field; see
-	// PROBABLY-BAD-IDEA-naming-and-attribution.md).
+	// and never again.
 	var NOTICE_PREF_KEY = 'preferences.patchStack.noticeSeen';
 	var NOTICE_TEXT = 'Patch Stack builds a new patch by layering up to three existing ones.\n\n'
 		+ 'The result is a derivative of its source patches. If you share or sell it, make sure you '
@@ -1018,10 +1004,10 @@ if (!this.patchStack) {
 			if (followsLive() && !shown && canTakeLive()) { borrowLivePatch(); }
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
-		// writeLive already stored that id in lastPatchId, so they match and no-op. If host undo/redo
-		// returns to any identity in our history, restore the matching slot model. Unknown identities mean
-		// the live patch was changed outside the panel (main-UI edit, external load, or history eviction),
-		// so we detach until the user re-applies or loads/clears a slot.
+		// writeLive already stored that id in lastPatchId, so they match and no-op. An identity in our history
+		// restores its slot model, and a save or a change of only the level is taken over. With any other patch
+		// a panel without a stack of its own follows it, and one with a stack is out of sync until the user
+		// re-applies the stack or starts a new one from the patch.
 		refreshFromPatch: function () {
 			var id = getElementId('patch');
 			if (id === me.lastPatchId) { return; }
@@ -1031,9 +1017,6 @@ if (!this.patchStack) {
 				me.outOfSync = false;
 				return;
 			}
-			// Host undo/redo restore the exact identity we wrote (not a fresh id), so any identity in our
-			// history is a state this panel authored: restore its slot model and follow the patch instead of
-			// detaching. Only identities we never wrote (main-UI edit, external load) fall through to below.
 			if (me.history[id] !== undefined) {
 				restoreState(me.history[id]);
 				me.livePatchId = id;
