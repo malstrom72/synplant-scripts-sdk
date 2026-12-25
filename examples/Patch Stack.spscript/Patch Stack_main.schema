@@ -1,6 +1,6 @@
-include: ../../references/synplant-scripts-sdk/Synplant Resources/Synplant2.schema
+include: ../../Synplant Resources/Synplant2.schema
 resources: ../
-resources: ../../references/synplant-scripts-sdk/Synplant Resources
+resources: ../../Synplant Resources
 
 <actions> = <synplant2Action>
 	| { action: "patchStack.initGUI", params: { *: <int> } }
