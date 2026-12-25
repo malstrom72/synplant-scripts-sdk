@@ -47,42 +47,20 @@ if (!this.patchStack) {
 		// identity -> slot-model snapshot for every patch this panel has written this session. Host undo/redo
 		// restore the exact patch.identity we wrote, so on a returning identity we can restore the matching UI
 		// instead of detaching. In-memory only: closing the window clears it.
-		history: {},
-		historyOrder: [] // insertion order of history keys, for bounded eviction (identities are monotonic)
+		history: { },
+		historyOrder: [ ] // insertion order of history keys, for bounded eviction (identities are monotonic)
 	};
 }
 
-(function () {
+(function() {
 	var me = this.patchStack;
-
-	// The patchStack object persists across reloads, so it can lack fields that this script expects or hold
-	// numbers out of range. Both get their defaults here.
-	var migrateDefaults = freshSlot();
-	for (var mi = 0; mi < me.slots.length; ++mi) {
-		var migrateSlot = me.slots[mi];
-		for (var mk in migrateDefaults) { if (migrateSlot[mk] === undefined) { migrateSlot[mk] = migrateDefaults[mk]; } }
-		if (!(migrateSlot.transpose >= -24 && migrateSlot.transpose <= 24)) { migrateSlot.transpose = 0; }
-		if (!(migrateSlot.level >= 0 && migrateSlot.level <= 1)) { migrateSlot.level = 0.5; }
-	}
-	if (me.outOfSync === undefined) { me.outOfSync = false; }
-	if (me.livePatchId === undefined) { me.livePatchId = 0; }
-	if (me.linked === undefined) { me.linked = false; }
-	if (me.outputTrim === undefined) { me.outputTrim = 0; }
-	if (me.userLevel === undefined) { me.userLevel = 0; }
-	if (me.borrowed === undefined) { me.borrowed = false; }
-	if (me.userDrive === undefined) { me.userDrive = 0; }
-	if (me.mainPatch === undefined) { me.mainPatch = null; }
-	if (!me.history) { me.history = {}; }
-	if (!me.historyOrder) { me.historyOrder = []; }
-	if (!(me.spread >= 0 && me.spread <= 1)) { me.spread = 0.5; }
-	if (!(me.detune >= 0 && me.detune <= 1)) { me.detune = 0.0; }
 
 	var SLOT_COUNT = 3;
 	var HISTORY_LIMIT = 64; // bound the identity->snapshot reconciliation map (see me.history)
 	// In Synplant's bulb at rotation 0, branch 6 renders at the TOP (12 o'clock); branch 0 is bottom.
 	// Placement uses branch 0 for the single/center slot and branches 3/9 for left/right spread.
 	var CENTER_BRANCH = 0;          // straight down / center pan
-	var SIDE_BRANCHES = [3, 9];     // 9 o'clock (pans left), 3 o'clock (pans right)
+	var SIDE_BRANCHES = [ 3, 9 ];     // 9 o'clock (pans left), 3 o'clock (pans right)
 
 	// --- vendored from snippets/grafting.js ---------------------------------------------------
 
@@ -90,11 +68,11 @@ if (!this.patchStack) {
 		function branchToSector() {
 			return (branchIndex + Math.round(patch.control.rotation * BRANCH_COUNT)) % BRANCH_COUNT;
 		}
-		switch (paramText('bulbMode', patch.control.bulbMode)) {
-			case 'standard': return branchToSector() / 12;
-			case 'velocity': return 0.0;
-			case 'ranges': return (branchToSector() - 6) / 2;
-			case 'layered': return 0.0;
+		switch (paramText("bulbMode", patch.control.bulbMode)) {
+			case "standard": return branchToSector() / 12;
+			case "velocity": return 0.0;
+			case "ranges": return (branchToSector() - 6) / 2;
+			case "layered": return 0.0;
 		}
 		return 0.0;
 	}
@@ -166,19 +144,19 @@ if (!this.patchStack) {
 		}
 		function calcEffectiveBranchLength(patch, index) {
 			var length = patch.branches[index].length;
-			var wheelTarget = paramText('wheelTarget', patch.control.wheelTarget);
-			if (wheelTarget === 'growth +' || wheelTarget === 'growth -') {
-				length = lerp(length, (wheelTarget === 'growth +' ? 1 : 0), patch.control.modWheel * patch.control.wheelScale);
+			var wheelTarget = paramText("wheelTarget", patch.control.wheelTarget);
+			if (wheelTarget === "growth +" || wheelTarget === "growth -") {
+				length = lerp(length, (wheelTarget === "growth +" ? 1 : 0), patch.control.modWheel * patch.control.wheelScale);
 			}
 			return length;
 		}
 		function getRepresentativeBranchIndex(patch) {
 			var sectorIndex = 0;
-			switch (paramText('bulbMode', patch.control.bulbMode)) {
-				case 'standard':
-				case 'velocity': sectorIndex = 0; break;
-				case 'ranges': sectorIndex = 6; break;
-				case 'layered': {
+			switch (paramText("bulbMode", patch.control.bulbMode)) {
+				case "standard":
+				case "velocity": sectorIndex = 0; break;
+				case "ranges": sectorIndex = 6; break;
+				case "layered": {
 					sectorIndex = 0;
 					for (var i = 0; i < BRANCH_COUNT; ++i) {
 						if (patch.layers[i].enabled >= 0.5) { sectorIndex = i; break; }
@@ -191,7 +169,7 @@ if (!this.patchStack) {
 
 		var ONE_OCTAVE = 1 / (main.A_FREQ_MAX_PITCH - main.A_FREQ_MIN_PITCH);
 		var targetLength = calcEffectiveBranchLength(targetPatch, branchIndex);
-		if (targetLength < 0.01) { return { ok: false, reason: 'branch-too-short' }; }
+		if (targetLength < 0.01) { return { ok: false, reason: "branch-too-short" }; }
 
 		var sourceBranchIndex = getRepresentativeBranchIndex(sourcePatch);
 		var sourceVolume = toDecibel(calcVolumeGain(sourcePatch.control.volume));
@@ -214,7 +192,9 @@ if (!this.patchStack) {
 
 		while (sourceGenome.a_freq + sourceRetune * ONE_OCTAVE < 0) { sourceRetune += 1; targetRetune += 1; }
 		while (sourceGenome.a_freq + sourceRetune * ONE_OCTAVE > 1) { sourceRetune -= 1; targetRetune -= 1; }
-		if (targetRetune !== 0 && !allowTargetRetune) { return { ok: false, reason: 'target-retune-required', targetRetune: targetRetune }; }
+		if (targetRetune !== 0 && !allowTargetRetune) {
+			return { ok: false, reason: "target-retune-required", targetRetune: targetRetune };
+		}
 
 		retuneGenome(targetGenome, targetRetune);
 		retuneGenome(sourceGenome, sourceRetune);
@@ -222,17 +202,23 @@ if (!this.patchStack) {
 
 		var sourceEffect = spawnedSourcePatch.control.effect * 2 - 1;
 		var sourceWetAmount = sourceGenome.rvb_mix;
-		if (sourceEffect >= 0) { sourceWetAmount = scale(sourceEffect, 0, 1, sourceWetAmount, 1); }
-		else { sourceWetAmount = scale(sourceEffect, 0, -1, sourceWetAmount, 0); }
+		if (sourceEffect >= 0) {
+			sourceWetAmount = scale(sourceEffect, 0, 1, sourceWetAmount, 1);
+		} else {
+			sourceWetAmount = scale(sourceEffect, 0, -1, sourceWetAmount, 0);
+		}
 		// At either end of the target's effect range the mix gene has no influence, so the source's amount is kept.
 		var targetEffect = targetPatch.control.effect * 2 - 1;
 		if (1 - Math.abs(targetEffect) >= 1e-6) {
-			if (targetEffect >= 0) { sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1); }
-			else { sourceWetAmount = sourceWetAmount / (1 + targetEffect); }
+			if (targetEffect >= 0) {
+				sourceWetAmount = (targetEffect - sourceWetAmount) / (targetEffect - 1);
+			} else {
+				sourceWetAmount = sourceWetAmount / (1 + targetEffect);
+			}
 		}
 		sourceGenome.rvb_mix = clamp(sourceWetAmount, 0, 1);
 
-		var explicit = [];
+		var explicit = [ ];
 		for (var i = GROWABLE_GENE_COUNT; --i >= 0;) {
 			var name = GENES[i].NAME;
 			var v = (sourceGenome[name] - targetGenome[name]) / targetLength;
@@ -248,17 +234,17 @@ if (!this.patchStack) {
 	// --- helpers ------------------------------------------------------------------------------
 
 	// Clone a loaded source patch before using it as the mutable stack base.
-	function clonePatch(patch) { return unmarshal('patch', marshal('patch', patch, false)); }
+	function clonePatch(patch) { return unmarshal("patch", marshal("patch", patch, false)); }
 
 	function freshSlot() {
 		return { path: null, dir: null, name: "", patch: null, enabled: true, level: 0.5, neutral: 0.5, branchIndex: -1, transpose: 0 };
 	}
 
 	function listPatches(folder) {
-		if (!folder) { return []; }
-		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? '' : DIR_SLASH);
-		var items = dir(folder, 'synplant');
-		var paths = [];
+		if (!folder) { return [ ]; }
+		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? "" : DIR_SLASH);
+		var items = dir(folder, "synplant");
+		var paths = [ ];
 		for (var i = 0; i < items.length; ++i) {
 			if (!items[i].isDirectory) { paths.push(folder + slash + items[i].name); }
 		}
@@ -267,9 +253,9 @@ if (!this.patchStack) {
 	}
 	// Every patch below a folder, at any depth.
 	function listPatchesDeep(folder) {
-		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? '' : DIR_SLASH);
+		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? "" : DIR_SLASH);
 		var paths = listPatches(folder);
-		var folders = dir(folder, '/');
+		var folders = dir(folder, "/");
 		for (var i = 0; i < folders.length; ++i) {
 			paths = paths.concat(listPatchesDeep(folder + slash + folders[i].name));
 		}
@@ -284,11 +270,11 @@ if (!this.patchStack) {
 			try {
 				return list(folder);
 			} catch (e) {
-				return [];
+				return [ ];
 			}
 		}
-		var root = DIRS.PATCHES + 'Synplant Patches';
-		var all = tryList(listPatches, root + DIR_SLASH + 'All');
+		var root = DIRS.PATCHES + "Synplant Patches";
+		var all = tryList(listPatches, root + DIR_SLASH + "All");
 		return (all.length > 0 ? all : tryList(listPatchesDeep, root));
 	}
 
@@ -301,28 +287,28 @@ if (!this.patchStack) {
 	var MENU_OPTIONS = { shortcuts: false, metaExpandCaptions: false };
 	function byName(a, b) { return a.name.toUpperCase().localeCompare(b.name.toUpperCase()); }
 	function menuEntries(index, folder, depth) {
-		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? '' : DIR_SLASH);
-		var entries = [], i;
+		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? "" : DIR_SLASH);
+		var entries = [ ], i;
 		if (depth > 0) {
-			var folders = dir(folder, '/');
+			var folders = dir(folder, "/");
 			folders.sort(byName);
 			for (i = 0; i < folders.length; ++i) {
 				var items = menuEntries(index, folder + slash + folders[i].name, depth - 1);
 				if (items.length > 0) {
-					entries.push([ folders[i].name, 'popup', Object.assign({ items: items }, MENU_OPTIONS) ]);
+					entries.push([ folders[i].name, "popup", Object.assign({ items: items }, MENU_OPTIONS) ]);
 				}
 			}
 		}
 		var paths = listPatches(folder);
 		for (i = 0; i < paths.length && i < MENU_LIMIT; ++i) {
-			entries.push([ splitPath(paths[i])[1], 'patchStack.slotPick', index + ':' + paths[i] ]);
+			entries.push([ splitPath(paths[i])[1], "patchStack.slotPick", index + ":" + paths[i] ]);
 		}
 		return entries;
 	}
 	// The factory folder, or the one folder in it when that is all it holds, as Synplant 2 installs it.
 	function factoryEntries(index) {
-		var folder = DIRS.PATCHES + 'Synplant Patches';
-		var folders = dir(folder, '/');
+		var folder = DIRS.PATCHES + "Synplant Patches";
+		var folders = dir(folder, "/");
 		if (folders.length === 1 && listPatches(folder).length === 0) { folder += DIR_SLASH + folders[0].name; }
 		return menuEntries(index, folder, MENU_DEPTH);
 	}
@@ -331,26 +317,26 @@ if (!this.patchStack) {
 			try {
 				return list(a, b, c);
 			} catch (e) {
-				return [];
+				return [ ];
 			}
 		}
 		var folder = me.slots[index].dir;
-		var own = (folder ? attempt(menuEntries, index, folder, 0) : []);
+		var own = (folder ? attempt(menuEntries, index, folder, 0) : [ ]);
 		var factory = attempt(factoryEntries, index);
-		var groups = [];
+		var groups = [ ];
 		if (own.length > 0) { groups.push(composeNumbstrict(own, false, false)); }
 		if (factory.length > 0) {
 			groups.push(own.length === 0 ? composeNumbstrict(factory, false, false)
-					: composeNumbstrict([ [ translate('Factory Patches'), 'popup',
+					: composeNumbstrict([ [ translate("Factory Patches"), "popup",
 					Object.assign({ items: factory }, MENU_OPTIONS) ] ], false, false));
 		}
-		groups.push('{ ' + composeNumbstrict(translate('Open Patch...')) + ', "patchStack.slotOpen", ' + index + ' }');
-		return '{ ' + groups.join(', -, ') + ' }';
+		groups.push("{ " + composeNumbstrict(translate("Open Patch...")) + ', "patchStack.slotOpen", ' + index + " }");
+		return "{ " + groups.join(", -, ") + " }";
 	}
 	// The layer and the path of a patch item. The host hands an item's text over in quotes.
 	function pickOf(params) {
 		var text = unescape(params);
-		var colon = text.indexOf(':');
+		var colon = text.indexOf(":");
 		return { index: +text.substring(0, colon), path: text.substring(colon + 1) };
 	}
 
@@ -370,13 +356,13 @@ if (!this.patchStack) {
 
 	function loadIntoSlot(index, path) {
 		var text = load(path);
-		if (!isMarshaledFormat('patch', text)) { display('Not a Synplant patch:\n' + path, 'error'); return false; }
-		var patch = unmarshal('patch', text);
+		if (!isMarshaledFormat("patch", text)) { display("Not a Synplant patch:\n" + path, "error"); return false; }
+		var patch = unmarshal("patch", text);
 		var parts = splitPath(path);
 		var slot = me.slots[index];
 		slot.path = path;
 		slot.dir = parts[0];
-		slot.name = (patch.name && patch.name !== '') ? patch.name : parts[1];
+		slot.name = (patch.name && patch.name !== "") ? patch.name : parts[1];
 		slot.patch = patch;
 		slot.enabled = true;
 		if (me.linked) { copySourceToOthers(index); }
@@ -386,7 +372,7 @@ if (!this.patchStack) {
 	// A layer is live while it holds a patch and is not muted.
 	function isLive(index) { return !!(me.slots[index].patch && me.slots[index].enabled); }
 	function activeIndices() {
-		var a = [];
+		var a = [ ];
 		for (var i = 0; i < SLOT_COUNT; ++i) {
 			if (isLive(i)) { a.push(i); }
 		}
@@ -410,15 +396,18 @@ if (!this.patchStack) {
 	}
 
 	function computePlacement(active, centerIndex) {
-		var pos = {};
+		var pos = { };
 		var n = active.length;
 		if (n === 0) { return pos; }
 		if (n === 1) { pos[active[0]] = CENTER_BRANCH; return pos; }
 		var s = 0;
 		for (var i = 0; i < n; ++i) {
 			var idx = active[i];
-			if (n >= 3 && idx === centerIndex) { pos[idx] = CENTER_BRANCH; }
-			else { pos[idx] = SIDE_BRANCHES[s++]; }
+			if (n >= 3 && idx === centerIndex) {
+				pos[idx] = CENTER_BRANCH;
+			} else {
+				pos[idx] = SIDE_BRANCHES[s++];
+			}
 		}
 		return pos;
 	}
@@ -432,11 +421,11 @@ if (!this.patchStack) {
 	// The title of a patch name such as "Air Accordian (#slow #pad) [Solar Fields]": without the tags and the
 	// author.
 	function titleOf(name) {
-		return ('' + name).replace(/\([^)]*#[^)]*\)/g, ' ').replace(/\[[^\]]*\]\s*$/, '')
-				.replace(/\s+/g, ' ').replace(/^ | $/g, '');
+		return ("" + name).replace(/\([^)]*#[^)]*\)/g, " ").replace(/\[[^\]]*\]\s*$/, "")
+				.replace(/\s+/g, " ").replace(/^ | $/g, "");
 	}
 	function nameWords(title) {
-		var words = title.replace(/#[^\s#]+/g, ' ').split(/[^A-Za-z]+/), out = [];
+		var words = title.replace(/#[^\s#]+/g, " ").split(/[^A-Za-z]+/), out = [ ];
 		for (var i = 0; i < words.length; ++i) {
 			var w = words[i];
 			if (w.length >= 2 && !NAME_STOP.hasOwnProperty(w.toLowerCase())) {
@@ -447,25 +436,27 @@ if (!this.patchStack) {
 		return out;
 	}
 	function coinName() {
-		var names = [], seen = {}, liveCount = 0, i, k, key;
+		var names = [ ], seen = { }, liveCount = 0, i, k, key;
 		for (i = 0; i < SLOT_COUNT; ++i) {
 			if (!isLive(i)) { continue; }
 			++liveCount;
-			var name = titleOf(('' + me.slots[i].name).replace(/\.(synplant|synp)$/i, ''));
-			key = 'name ' + name.toLowerCase();
-			if (name !== '' && !seen[key]) { seen[key] = 1; names.push(name); }
+			var name = titleOf(("" + me.slots[i].name).replace(/\.(synplant|synp)$/i, ""));
+			key = "name " + name.toLowerCase();
+			if (name !== "" && !seen[key]) { seen[key] = 1; names.push(name); }
 		}
-		if (names.length === 0) { return 'Stack'; }
-		if (names.length === 1) { return (liveCount > 1 && !/ Stack$/i.test(names[0])) ? names[0] + ' Stack' : names[0]; }
-		var picks = [];
+		if (names.length === 0) { return "Stack"; }
+		if (names.length === 1) {
+			return (liveCount > 1 && !/ Stack$/i.test(names[0])) ? names[0] + " Stack" : names[0];
+		}
+		var picks = [ ];
 		for (i = 0; i < names.length; ++i) {
 			var words = nameWords(names[i]);
 			for (k = 0; k < words.length; ++k) {
-				key = 'word ' + words[k].toLowerCase();
+				key = "word " + words[k].toLowerCase();
 				if (!seen[key]) { seen[key] = 1; picks.push(words[k]); break; }
 			}
 		}
-		return (picks.length === 0) ? 'Stack' : picks.join(' ');
+		return (picks.length === 0) ? "Stack" : picks.join(" ");
 	}
 
 	// --- build / live write -------------------------------------------------------------------
@@ -504,16 +495,16 @@ if (!this.patchStack) {
 		var v = analyzePatchAudio(patch, 60, 127, 2, 2, false, true, 44100).volume;
 		return (v > -60 && v < 60) ? v : null;
 	}
-	var hasLevelHelpers = (typeof rescaleVolumeAndClipAdjust === 'function' && typeof calcVolumeGain === 'function'
-			&& typeof calcVolumeParam === 'function' && typeof calcPreSoftClipGain === 'function'
-			&& typeof calcPostSoftClipGain === 'function');
+	var hasLevelHelpers = (typeof rescaleVolumeAndClipAdjust === "function" && typeof calcVolumeGain === "function"
+			&& typeof calcVolumeParam === "function" && typeof calcPreSoftClipGain === "function"
+			&& typeof calcPostSoftClipGain === "function");
 	function toDB(gain) { return 20 * Math.log(gain) / Math.LN10; }
 	function fromDB(dB) { return Math.pow(10, dB / 20); }
 	// The master volume and the clip gene for a change of `level` dB behind the clipper and `drive` dB ahead
 	// of it. Without the helpers of Synplant's main script both are left as they are.
 	function levelAndDrive(volume, clip, level, drive) {
-		if (!hasLevelHelpers) { return [volume, clip]; }
-		var result = (level !== 0 ? rescaleVolumeAndClipAdjust(volume, clip, fromDB(level)) : [volume, clip]);
+		if (!hasLevelHelpers) { return [ volume, clip ]; }
+		var result = (level !== 0 ? rescaleVolumeAndClipAdjust(volume, clip, fromDB(level)) : [ volume, clip ]);
 		if (drive !== 0) { result[0] = clamp(calcVolumeParam(calcVolumeGain(result[0]) * fromDB(drive)), 0, 1); }
 		return result;
 	}
@@ -569,11 +560,11 @@ if (!this.patchStack) {
 	// True when `theirs` holds what `ours` holds, but for the top-level fields in `skip`. Numbers may differ by
 	// what the engine's single precision takes away.
 	function samePatch(ours, theirs, skip) {
-		if (typeof ours === 'number') {
-			return typeof theirs === 'number' && Math.abs(ours - theirs) <= 1e-5 * Math.max(1, Math.abs(ours));
+		if (typeof ours === "number") {
+			return typeof theirs === "number" && Math.abs(ours - theirs) <= 1e-5 * Math.max(1, Math.abs(ours));
 		}
-		if (ours === null || typeof ours !== 'object') { return ours === theirs; }
-		if (theirs === null || typeof theirs !== 'object') { return false; }
+		if (ours === null || typeof ours !== "object") { return ours === theirs; }
+		if (theirs === null || typeof theirs !== "object") { return false; }
 		for (var key in ours) {
 			if (ours.hasOwnProperty(key) && !(skip && skip.hasOwnProperty(key)) && !samePatch(ours[key], theirs[key])) {
 				return false;
@@ -609,10 +600,10 @@ if (!this.patchStack) {
 	// The patch that is loaded in Synplant can start a new stack, unless it is this panel's own stack.
 	var takeableId = null, takeable = false;
 	function canTakeLive() {
-		var id = getElementId('patch');
+		var id = getElementId("patch");
 		if (id !== takeableId) {
 			takeableId = id;
-			takeable = (me.stackPatchId == null || getElement('patch').patchId !== me.stackPatchId);
+			takeable = (me.stackPatchId == null || getElement("patch").patchId !== me.stackPatchId);
 		}
 		return takeable;
 	}
@@ -620,7 +611,7 @@ if (!this.patchStack) {
 	// file for its folder, but its patch must not carry the path: the stack is built from it, and saving the
 	// stack would then write over the file.
 	function takeLivePatch() {
-		var patch = getElement('patch');
+		var patch = getElement("patch");
 		var path = (patch.path ? patch.path : null);
 		var parts = (path ? splitPath(path) : null);
 		delete patch.path;
@@ -628,7 +619,7 @@ if (!this.patchStack) {
 		var slot = me.slots[0];
 		slot.path = path;
 		slot.dir = (parts ? parts[0] : null);
-		slot.name = (patch.name && patch.name !== '') ? patch.name : (parts ? parts[1] : 'Patch');
+		slot.name = (patch.name && patch.name !== "") ? patch.name : (parts ? parts[1] : "Patch");
 		slot.patch = patch;
 		me.mainIndex = 0;
 		me.userLevel = 0;
@@ -643,7 +634,7 @@ if (!this.patchStack) {
 	// that undoing the first edit comes back here. A loaded patch that was shown before needs no memory: coming
 	// back to it shows it again.
 	function borrowLivePatch() {
-		var id = getElementId('patch');
+		var id = getElementId("patch");
 		if (me.borrowed) { forgetHistory(me.livePatchId); }
 		takeLivePatch();
 		buildStack(false);
@@ -677,15 +668,15 @@ if (!this.patchStack) {
 		var base = clonePatch(me.slots[centerIndex].patch);
 		// What a measurement starts from: the placed slots, the branch volume the graft gave each of them (refs, by
 		// slot index) and the main layer's master volume and clip gene.
-		var mix = { placed: [], refs: [], volume: base.control.volume, clip: base.genome.adj_clip };
+		var mix = { placed: [ ], refs: [ ], volume: base.control.volume, clip: base.genome.adj_clip };
 		me.mix = mix;
 		if (measure && me.slots[centerIndex].patch !== me.mainPatch) {
 			me.userLevel = 0;
 			me.userDrive = 0;
 		}
 		me.mainPatch = me.slots[centerIndex].patch;
-		base.control.bulbMode = paramValue('bulbMode', 'layered');
-		base.control.wheelTarget = paramValue('wheelTarget', 'growth -');
+		base.control.bulbMode = paramValue("bulbMode", "layered");
+		base.control.wheelTarget = paramValue("wheelTarget", "growth -");
 		// The wheel shortens every branch here. A main patch that carries a raised wheel would leave the branches
 		// too short to graft a layer onto, so the stack starts with the wheel down.
 		base.control.modWheel = 0.0;
@@ -722,7 +713,9 @@ if (!this.patchStack) {
 		base.name = coinName();
 		// Measured last, so that the patch measured is the patch written.
 		if (mix.placed.length > 0) {
-			if (measure) { measureLoudness(base, mix, me.slots[centerIndex].branchIndex >= 0 ? centerIndex : mix.placed[0]); }
+			if (measure) {
+				measureLoudness(base, mix, me.slots[centerIndex].branchIndex >= 0 ? centerIndex : mix.placed[0]);
+			}
 			applyLoudness(base, mix);
 		}
 		me.current = base;
@@ -733,8 +726,8 @@ if (!this.patchStack) {
 	// The slot copies are shallow and share slot.patch: buildStack clones the patch it changes, so a loaded
 	// source patch is never mutated, and the snapshot stays cheap.
 	function snapshotState() {
-		var slots = [];
-		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({}, me.slots[i])); }
+		var slots = [ ];
+		for (var i = 0; i < SLOT_COUNT; ++i) { slots.push(Object.assign({ }, me.slots[i])); }
 		// A stack that was saved carries the name and the path of its file until the next rebuild.
 		var file = ((me.current && me.current.path) ? { path: me.current.path, name: me.current.name } : null);
 		return { slots: slots, mainIndex: me.mainIndex, linked: me.linked, outputTrim: me.outputTrim,
@@ -747,12 +740,12 @@ if (!this.patchStack) {
 	function restoreState(snap) {
 		for (var i = 0; i < SLOT_COUNT; ++i) { Object.assign(me.slots[i], snap.slots[i]); }
 		me.mainIndex = snap.mainIndex;
-		me.linked = !!snap.linked;
-		me.outputTrim = snap.outputTrim || 0;
-		me.userLevel = snap.userLevel || 0;
-		me.userDrive = snap.userDrive || 0;
-		me.mainPatch = snap.mainPatch || null;
-		me.borrowed = !!snap.borrowed;
+		me.linked = snap.linked;
+		me.outputTrim = snap.outputTrim;
+		me.userLevel = snap.userLevel;
+		me.userDrive = snap.userDrive;
+		me.mainPatch = snap.mainPatch;
+		me.borrowed = snap.borrowed;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
@@ -806,7 +799,7 @@ if (!this.patchStack) {
 			if (!liveIsKept) { forgetHistory(me.livePatchId); }
 			me.current.modified = true;
 			me.borrowed = false;
-			me.livePatchId = setElement('patch', me.current);
+			me.livePatchId = setElement("patch", me.current);
 			me.lastPatchId = me.livePatchId;
 			me.outOfSync = false;
 			recordHistory(me.livePatchId);
@@ -851,7 +844,7 @@ if (!this.patchStack) {
 		slot.level = level;
 		// The knob of a layer that does not sound writes nothing, so it neither saves an undo step nor measures.
 		if (slot.branchIndex < 0) { updateSnapshot(); return; }
-		beginKnobWrite(knob, 'Patch Stack: layer level');
+		beginKnobWrite(knob, "Patch Stack: layer level");
 		if (me.borrowed) { buildStack(true); }
 		me.current.branches[slot.branchIndex].volume = branchVolume(knob.i, level);
 		writeLive();
@@ -881,92 +874,96 @@ if (!this.patchStack) {
 	}
 	function setEnabled(index, value) {
 		me.slots[index].enabled = (value >= 0.5);
-		commit(value >= 0.5 ? 'Patch Stack: enable layer' : 'Patch Stack: mute layer');
+		commit(value >= 0.5 ? "Patch Stack: enable layer" : "Patch Stack: mute layer");
 	}
 	function setMainIndex(index, value) {
-		if (value >= 0.5 && me.mainIndex !== index) { me.mainIndex = index; commit('Patch Stack: set main layer'); }
+		if (value >= 0.5 && me.mainIndex !== index) { me.mainIndex = index; commit("Patch Stack: set main layer"); }
 	}
 
 	// --- GUI variable objects (get/set), mirror Four Knobs' pattern ---------------------------
 
 	// Live-edit pattern (cf. Synplant2_branchVolumeSliders.js): get reads the model, set creates one
 	// undo checkpoint per gesture (touch resets the flag at gesture start) then writes the live patch.
-	var LevelVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
-		get: function () { return me.slots[this.i].level; },
-		set: function (v) { setLevel(this, v); },
-		touch: function () { this.savedUndo = false; } });
-	var TransposeVar = createClass({ constructor: function (i) { this.i = i; this.savedUndo = false; },
-		get: function () { return me.slots[this.i].transpose; },
-		set: function (v) { beginKnobWrite(this, 'Patch Stack: transpose'); setTranspose(this.i, v); },
-		touch: function () { this.savedUndo = false; } });
-	var TransposeTextVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { var t = me.slots[this.i].transpose; return (t > 0 ? '+' + t : '' + t); },
-		set: function () {} });
-	var LevelTextVar = createClass({ constructor: function (i) { this.i = i; },
+	var LevelVar = createClass({ constructor: function(i) { this.i = i; this.savedUndo = false; },
+		get: function() { return me.slots[this.i].level; },
+		set: function(v) { setLevel(this, v); },
+		touch: function() { this.savedUndo = false; } });
+	var TransposeVar = createClass({ constructor: function(i) { this.i = i; this.savedUndo = false; },
+		get: function() { return me.slots[this.i].transpose; },
+		set: function(v) { beginKnobWrite(this, "Patch Stack: transpose"); setTranspose(this.i, v); },
+		touch: function() { this.savedUndo = false; } });
+	var TransposeTextVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { var t = me.slots[this.i].transpose; return (t > 0 ? "+" + t : "" + t); },
+		set: function() { } });
+	var LevelTextVar = createClass({ constructor: function(i) { this.i = i; },
 		// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
-		get: function () { return Math.round((+me.slots[this.i].level) * 100) + '%'; },
-		set: function () {} });
+		get: function() { return Math.round((+me.slots[this.i].level) * 100) + "%"; },
+		set: function() { } });
 	// A patch name is shown as its title and its author. The views poll these texts, so each layer keeps its
 	// split until the name changes.
-	var labels = [];
+	var labels = [ ];
 	function labelOf(index) {
 		var name = me.slots[index].name;
 		if (!labels[index] || labels[index].name !== name) {
 			var author = /\[([^\]]*)\]\s*$/.exec(name);
 			var title = titleOf(name);
-			labels[index] = { name: name, title: (title !== '' ? title : name), author: (author ? author[1] : '') };
+			labels[index] = { name: name, title: (title !== "" ? title : name), author: (author ? author[1] : "") };
 		}
 		return labels[index];
 	}
-	var NameVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return me.slots[this.i].patch ? labelOf(this.i).title : 'Empty'; },
-		set: function () {} });
-	var AuthorVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return me.slots[this.i].patch ? labelOf(this.i).author : ''; },
-		set: function () {} });
+	var NameVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { return me.slots[this.i].patch ? labelOf(this.i).title : "Empty"; },
+		set: function() { } });
+	var AuthorVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { return me.slots[this.i].patch ? labelOf(this.i).author : ""; },
+		set: function() { } });
 	// "1" while the layer is live, for the drawings, and "true" while it is not, for the veil that dims it.
-	var LiveVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return isLive(this.i) ? '1' : '0'; },
-		set: function () {} });
-	var DimmedVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return isLive(this.i) ? 'false' : 'true'; },
-		set: function () {} });
+	var LiveVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { return isLive(this.i) ? "1" : "0"; },
+		set: function() { } });
+	var DimmedVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { return isLive(this.i) ? "false" : "true"; },
+		set: function() { } });
 	// "true" while the layers are linked, for the line that joins them.
 	var LinkedVar = createClass({
-		get: function () { return me.linked ? 'true' : 'false'; },
-		set: function () {} });
+		get: function() { return me.linked ? "true" : "false"; },
+		set: function() { } });
 	var AnyLiveVar = createClass({
-		get: function () { return (activeIndices().length > 0) ? '1' : '0'; },
-		set: function () {} });
-	var PositionVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () {
-			if (!me.slots[this.i].patch) { return 'Open a patch or roll the dice'; }
-			if (!me.slots[this.i].enabled) { return 'muted'; }
+		get: function() { return (activeIndices().length > 0) ? "1" : "0"; },
+		set: function() { } });
+	var PositionVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() {
+			if (!me.slots[this.i].patch) { return "Open a patch or roll the dice"; }
+			if (!me.slots[this.i].enabled) { return "muted"; }
 			var bi = me.slots[this.i].branchIndex;
-			if (bi === CENTER_BRANCH) { return 'center'; }
-			if (bi === SIDE_BRANCHES[0]) { return 'hard left'; }
-			if (bi === SIDE_BRANCHES[1]) { return 'hard right'; }
-			return '';
+			if (bi === CENTER_BRANCH) { return "center"; }
+			if (bi === SIDE_BRANCHES[0]) { return "hard left"; }
+			if (bi === SIDE_BRANCHES[1]) { return "hard right"; }
+			return "";
 		},
-		set: function () {} });
-	var SpreadVar = createClass({ constructor: function () { this.savedUndo = false; },
-		get: function () { return me.spread; },
-		set: function (v) { beginKnobWrite(this, 'Patch Stack: pan'); setSpread(v); },
-		touch: function () { this.savedUndo = false; } });
-	var DetuneVar = createClass({ constructor: function () { this.savedUndo = false; },
-		get: function () { return me.detune; },
-		set: function (v) { beginKnobWrite(this, 'Patch Stack: detune'); setDetune(v); },
-		touch: function () { this.savedUndo = false; } });
+		set: function() { } });
+	var SpreadVar = createClass({ constructor: function() { this.savedUndo = false; },
+		get: function() { return me.spread; },
+		set: function(v) { beginKnobWrite(this, "Patch Stack: pan"); setSpread(v); },
+		touch: function() { this.savedUndo = false; } });
+	var DetuneVar = createClass({ constructor: function() { this.savedUndo = false; },
+		get: function() { return me.detune; },
+		set: function(v) { beginKnobWrite(this, "Patch Stack: detune"); setDetune(v); },
+		touch: function() { this.savedUndo = false; } });
 	// Read-only % readouts for the global knobs, so they match the layer knobs' readouts.
 	// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
-	var SpreadTextVar = createClass({ get: function () { return Math.round((+me.spread) * 100) + '%'; }, set: function () {} });
-	var DetuneTextVar = createClass({ get: function () { return Math.round((+me.detune) * 100) + '%'; }, set: function () {} });
+	var SpreadTextVar = createClass({
+		get: function() { return Math.round((+me.spread) * 100) + "%"; },
+		set: function() { } });
+	var DetuneTextVar = createClass({
+		get: function() { return Math.round((+me.detune) * 100) + "%"; },
+		set: function() { } });
 
 	// Bulb diagram: `bulb.ivg` draws the dial and reads one colour and one layer number for each position
 	// through `bindings:`. A position gives the colour and the 1-based number of the live layer there, or
 	// transparent and 0 when there is none, so muted layers vanish.
-	var BULB_COLORS = ['#1cb89b', '#e78a3c', '#c75f95'];  // Petrol layer trio (matches the slot badges)
-	var BULB_TRANSPARENT = '#00000000';
+	var BULB_COLORS = [ "#1cb89b", "#e78a3c", "#c75f95" ];  // Petrol layer trio (matches the slot badges)
+	var BULB_TRANSPARENT = "#00000000";
 	function slotAtBranch(branch) {
 		for (var i = 0; i < SLOT_COUNT; i++) {
 			var slot = me.slots[i];
@@ -974,32 +971,33 @@ if (!this.patchStack) {
 		}
 		return -1;
 	}
-	var BulbColorVar = createClass({ constructor: function (branch) { this.branch = branch; },
-		get: function () { var i = slotAtBranch(this.branch); return (i >= 0) ? BULB_COLORS[i] : BULB_TRANSPARENT; },
-		set: function () {} });
-	var BulbNumVar = createClass({ constructor: function (branch) { this.branch = branch; },
-		get: function () { var i = slotAtBranch(this.branch); return (i >= 0) ? ('' + (i + 1)) : '0'; },  // 0 = none (IVG guards on > 0)
-		set: function () {} });
+	var BulbColorVar = createClass({ constructor: function(branch) { this.branch = branch; },
+		get: function() { var i = slotAtBranch(this.branch); return (i >= 0) ? BULB_COLORS[i] : BULB_TRANSPARENT; },
+		set: function() { } });
+	var BulbNumVar = createClass({ constructor: function(branch) { this.branch = branch; },
+		// 0 = none (IVG guards on > 0)
+		get: function() { var i = slotAtBranch(this.branch); return (i >= 0) ? ("" + (i + 1)) : "0"; },
+		set: function() { } });
 
 	// Drives the out-of-sync overlay's group `visibility:` ("true"/"false"). When true the overlay's
 	// nop `click` view swallows every click so the locked controls underneath can't clobber the live
 	// patch, and the two buttons drawn on top of it stay hittable.
 	var OutOfSyncVar = createClass({
-		get: function () { return me.outOfSync ? 'true' : 'false'; },
-		set: function () {} });
+		get: function() { return me.outOfSync ? "true" : "false"; },
+		set: function() { } });
 
-	var NameMenuVar = createClass({ constructor: function (i) { this.i = i; },
-		get: function () { return patchMenu(this.i); },
-		set: function () {} });
+	var NameMenuVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() { return patchMenu(this.i); },
+		set: function() { } });
 
 	// --- first-use rights notice --------------------------------------------------------------
 	// Shown once, app-wide: persisted via a preferences.* Cushy variable (survives reloads AND app
 	// restarts, unlike the in-memory script state), so it appears the first time Patch Stack is opened
 	// and never again.
-	var NOTICE_PREF_KEY = 'preferences.patchStack.noticeSeen';
-	var NOTICE_TEXT = 'Patch Stack builds a new patch by layering up to three existing ones.\n\n'
-		+ 'The result is a derivative of its source patches. If you share or sell it, make sure you '
-		+ 'have the right to redistribute the sounds you started from, and credit the original creators '
+	var NOTICE_PREF_KEY = "preferences.patchStack.noticeSeen";
+	var NOTICE_TEXT = "Patch Stack builds a new patch by layering up to three existing ones.\n\n"
+		+ "The result is a derivative of its source patches. If you share or sell it, make sure you "
+		+ "have the right to redistribute the sounds you started from, and credit the original creators "
 		+ "where it's due.";
 
 	// --- public interface (actions + variables referenced by the .cushy) ----------------------
@@ -1008,12 +1006,12 @@ if (!this.patchStack) {
 		// Opening must not clobber the live patch; the first edit writes it. On first-ever use, show the
 		// one-time derivative-works notice (persisted app-wide, so once, not per session). A panel that opens
 		// without a stack of its own shows the loaded patch as its first layer.
-		initGUI: function (params) {
-			if (getCushyVariable(NOTICE_PREF_KEY) !== 'true') {
+		initGUI: function(params) {
+			if (getCushyVariable(NOTICE_PREF_KEY) !== "true") {
 				display(NOTICE_TEXT);
-				setCushyVariable(NOTICE_PREF_KEY, 'true');
+				setCushyVariable(NOTICE_PREF_KEY, "true");
 			}
-			var shown = (me.borrowed && getElementId('patch') === me.livePatchId);
+			var shown = (me.borrowed && getElementId("patch") === me.livePatchId);
 			if (followsLive() && !shown && canTakeLive()) { borrowLivePatch(); }
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
@@ -1021,8 +1019,8 @@ if (!this.patchStack) {
 		// restores its slot model, and a save or a change of only the level is taken over. With any other patch
 		// a panel without a stack of its own follows it, and one with a stack is out of sync until the user
 		// re-applies the stack or starts a new one from the patch.
-		refreshFromPatch: function () {
-			var id = getElementId('patch');
+		refreshFromPatch: function() {
+			var id = getElementId("patch");
 			if (id === me.lastPatchId) { return; }
 			me.lastPatchId = id;
 			liveIsKept = true;
@@ -1036,7 +1034,7 @@ if (!this.patchStack) {
 				me.outOfSync = false;
 				return;
 			}
-			var patch = getElement('patch');
+			var patch = getElement("patch");
 			if (me.current && patch.patchId === me.stackPatchId && !patch.modified) {
 				me.current.path = patch.path;
 				me.current.name = patch.name;
@@ -1058,55 +1056,57 @@ if (!this.patchStack) {
 			if (me.current) { me.outOfSync = true; }
 		},
 
-		slotOpen: function (params) {
+		slotOpen: function(params) {
 			var i = +params;
 			// A layer with a patch opens the browser in that patch's folder. An empty layer has no folder, and
 			// Synplant then starts in the folder a patch was last chosen from.
-			var picked = browse('open', 'synplant', me.slots[i].dir, null);
+			var picked = browse("open", "synplant", me.slots[i].dir, null);
 			if (picked === null) { return; }
-			if (loadIntoSlot(i, picked)) { commit('Patch Stack: load layer'); }
+			if (loadIntoSlot(i, picked)) { commit("Patch Stack: load layer"); }
 		},
 		// An item of a layer's patch menu, checked when it is the patch the layer has.
 		slotPick: {
-			execute: function (params) {
+			execute: function(params) {
 				var pick = pickOf(params);
-				if (loadIntoSlot(pick.index, pick.path)) { commit('Patch Stack: load layer'); }
+				if (loadIntoSlot(pick.index, pick.path)) { commit("Patch Stack: load layer"); }
 			},
-			checked: function (params) {
+			checked: function(params) {
 				var pick = pickOf(params);
 				return me.slots[pick.index].path === pick.path;
 			}
 		},
-		slotStep: function (index, delta) {
+		slotStep: function(index, delta) {
 			var slot = me.slots[index];
 			var list = listPatches(slot.dir);
 			if (list.length === 0) { return; }
 			var cur = -1;
-			for (var k = 0; k < list.length; ++k) { if (list[k] === slot.path) { cur = k; break; } }
+			for (var k = 0; k < list.length; ++k) {
+				if (list[k] === slot.path) { cur = k; break; }
+			}
 			var next = (cur + delta + list.length) % list.length;
-			if (loadIntoSlot(index, list[next])) { commit('Patch Stack: change layer'); }
+			if (loadIntoSlot(index, list[next])) { commit("Patch Stack: change layer"); }
 		},
 		// Stepping needs the folder of the layer's patch; clearing needs a patch.
 		slotPrev: {
-			execute: function (params) { me.slotStep(+params, -1); },
-			enabled: function (params) { return !!me.slots[+params].dir; }
+			execute: function(params) { me.slotStep(+params, -1); },
+			enabled: function(params) { return !!me.slots[+params].dir; }
 		},
 		slotNext: {
-			execute: function (params) { me.slotStep(+params, +1); },
-			enabled: function (params) { return !!me.slots[+params].dir; }
+			execute: function(params) { me.slotStep(+params, +1); },
+			enabled: function(params) { return !!me.slots[+params].dir; }
 		},
 		// Picks from the folder of the layer's patch, or from all factory patches when the layer is empty.
-		slotRandom: function (params) {
+		slotRandom: function(params) {
 			var i = +params;
 			var list = me.slots[i].dir ? listPatches(me.slots[i].dir) : listFactoryPatches();
 			if (list.length === 0) {
-				display(translate('Found no patches to pick from. Open a patch with the folder button instead.'));
+				display(translate("Found no patches to pick from. Open a patch with the folder button instead."));
 				return;
 			}
-			if (loadIntoSlot(i, list[random.integer(list.length)])) { commit('Patch Stack: random layer'); }
+			if (loadIntoSlot(i, list[random.integer(list.length)])) { commit("Patch Stack: random layer"); }
 		},
 		slotClear: {
-			execute: function (params) {
+			execute: function(params) {
 				if (me.linked) {
 					for (var i = 0; i < SLOT_COUNT; ++i) { me.slots[i] = freshSlot(); }
 				} else {
@@ -1119,53 +1119,53 @@ if (!this.patchStack) {
 					recordHistory(me.livePatchId);
 					return;
 				}
-				commit(me.linked ? 'Patch Stack: clear layers' : 'Patch Stack: clear layer');
+				commit(me.linked ? "Patch Stack: clear layers" : "Patch Stack: clear layer");
 			},
-			enabled: function (params) { return me.linked ? hasPatches() : !!me.slots[+params].patch; }
+			enabled: function(params) { return me.linked ? hasPatches() : !!me.slots[+params].patch; }
 		},
 		// One switch for the whole stack, shown on every layer. Linking from a layer gives its patch to the other
 		// two; from an empty layer the others keep theirs until the next patch is loaded. Unlinking changes no
 		// layer.
 		slotLink: {
-			execute: function (params) {
+			execute: function(params) {
 				if (me.linked) {
 					me.linked = false;
-					commit('Patch Stack: unlink layers');
+					commit("Patch Stack: unlink layers");
 				} else {
 					me.linked = true;
 					if (me.slots[+params].patch) { copySourceToOthers(+params); }
-					commit('Patch Stack: link layers');
+					commit("Patch Stack: link layers");
 				}
 			},
-			checked: function () { return me.linked; }
+			checked: function() { return me.linked; }
 		},
 
 		// Starts a new stack from the patch that is loaded in Synplant, from the out-of-sync notice in place of
 		// Re-apply.
 		useCurrent: {
-			execute: function () {
+			execute: function() {
 				if (!canTakeLive()) { return; }
 				takeLivePatch();
-				commit('Patch Stack: start from patch');
+				commit("Patch Stack: start from patch");
 			},
-			enabled: function () { return canTakeLive(); }
+			enabled: function() { return canTakeLive(); }
 		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
 		// re-taking ownership. writeLive stamps lastPatchId and clears outOfSync, so the overlay drops and
 		// editing resumes. With every layer muted the silent stack is written.
-		reapply: function () { commit('Patch Stack: re-apply stack'); },
+		reapply: function() { commit("Patch Stack: re-apply stack"); },
 
 		slotEnable: {
-			execute: function (params) { setEnabled(+params, me.slots[+params].enabled ? 0 : 1); },
-			checked: function (params) { return me.slots[+params].enabled; },
-			enabled: function (params) { return !!me.slots[+params].patch; }
+			execute: function(params) { setEnabled(+params, me.slots[+params].enabled ? 0 : 1); },
+			checked: function(params) { return me.slots[+params].enabled; },
+			enabled: function(params) { return !!me.slots[+params].patch; }
 		},
 		// Only a live layer can be the main one, and the mark shows the layer the stack is built around.
 		slotMain: {
-			execute: function (params) { setMainIndex(+params, 1); },
-			checked: function (params) { return centerIndexOf(activeIndices()) === +params; },
-			enabled: function (params) { return isLive(+params); }
+			execute: function(params) { setMainIndex(+params, 1); },
+			checked: function(params) { return centerIndexOf(activeIndices()) === +params; },
+			enabled: function(params) { return isLive(+params); }
 		},
 
 		levels: [ new LevelVar(0), new LevelVar(1), new LevelVar(2) ],
