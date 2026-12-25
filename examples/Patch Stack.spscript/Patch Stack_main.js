@@ -55,30 +55,6 @@ if (!this.patchStack) {
 (function() {
 	var me = this.patchStack;
 
-	// The patchStack object persists across reloads, so it can lack fields that this script expects or hold
-	// numbers out of range. Both get their defaults here.
-	var migrateDefaults = freshSlot();
-	for (var mi = 0; mi < me.slots.length; ++mi) {
-		var migrateSlot = me.slots[mi];
-		for (var mk in migrateDefaults) {
-			migrateSlot[mk] = (migrateSlot[mk] === undefined ? migrateDefaults[mk] : migrateSlot[mk]);
-		}
-		migrateSlot.transpose = (migrateSlot.transpose >= -24 && migrateSlot.transpose <= 24 ? migrateSlot.transpose : 0);
-		migrateSlot.level = (migrateSlot.level >= 0 && migrateSlot.level <= 1 ? migrateSlot.level : 0.5);
-	}
-	me.outOfSync = (me.outOfSync === undefined ? false : me.outOfSync);
-	me.livePatchId = (me.livePatchId === undefined ? 0 : me.livePatchId);
-	me.linked = (me.linked === undefined ? false : me.linked);
-	me.outputTrim = (me.outputTrim === undefined ? 0 : me.outputTrim);
-	me.userLevel = (me.userLevel === undefined ? 0 : me.userLevel);
-	me.borrowed = (me.borrowed === undefined ? false : me.borrowed);
-	me.userDrive = (me.userDrive === undefined ? 0 : me.userDrive);
-	me.mainPatch = (me.mainPatch === undefined ? null : me.mainPatch);
-	me.history = (me.history ? me.history : { });
-	me.historyOrder = (me.historyOrder ? me.historyOrder : [ ]);
-	me.spread = (me.spread >= 0 && me.spread <= 1 ? me.spread : 0.5);
-	me.detune = (me.detune >= 0 && me.detune <= 1 ? me.detune : 0.0);
-
 	var SLOT_COUNT = 3;
 	var HISTORY_LIMIT = 64; // bound the identity->snapshot reconciliation map (see me.history)
 	// In Synplant's bulb at rotation 0, branch 6 renders at the TOP (12 o'clock); branch 0 is bottom.
@@ -764,12 +740,12 @@ if (!this.patchStack) {
 	function restoreState(snap) {
 		for (var i = 0; i < SLOT_COUNT; ++i) { Object.assign(me.slots[i], snap.slots[i]); }
 		me.mainIndex = snap.mainIndex;
-		me.linked = !!snap.linked;
-		me.outputTrim = snap.outputTrim || 0;
-		me.userLevel = snap.userLevel || 0;
-		me.userDrive = snap.userDrive || 0;
-		me.mainPatch = snap.mainPatch || null;
-		me.borrowed = !!snap.borrowed;
+		me.linked = snap.linked;
+		me.outputTrim = snap.outputTrim;
+		me.userLevel = snap.userLevel;
+		me.userDrive = snap.userDrive;
+		me.mainPatch = snap.mainPatch;
+		me.borrowed = snap.borrowed;
 		me.spread = snap.spread;
 		me.detune = snap.detune;
 		me.stackPatchId = snap.stackPatchId;
