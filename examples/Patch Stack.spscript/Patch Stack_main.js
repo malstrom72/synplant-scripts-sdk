@@ -576,19 +576,31 @@ if (!this.patchStack) {
 		}
 		return true;
 	}
+	// The mod wheel is played and not edited: a patch that differs from the stack only in its wheel is still the
+	// stack. Takes over the position of the wheel, or returns false for any other patch.
+	function followWheel(patch) {
+		if (!me.current || patch.control.modWheel === me.current.control.modWheel) { return false; }
+		var wheel = me.current.control.modWheel;
+		me.current.control.modWheel = patch.control.modWheel;
+		// `id` is the identity of the patch in the host, which changes with every write.
+		if (samePatch(me.current, patch, { id: 1, modified: 1 })) { return true; }
+		me.current.control.modWheel = wheel;
+		return false;
+	}
 	// A patch from outside the panel that differs from the stack only in its master volume and clip gene is the
 	// stack at another level: Synplant's volume slider or its Normalize Volume was used. The change is split
-	// into userLevel and userDrive, so that the next rebuild writes the same patch. Returns false for any other
-	// patch.
+	// into userLevel and userDrive, so that the next rebuild writes the same patch. The wheel may have moved at
+	// the same time. Returns false for any other patch.
 	function adoptOutsideLevel(patch) {
 		if (!hasLevelHelpers || !me.current || !me.mix) { return false; }
-		var volume = patch.control.volume, clip = patch.genome.adj_clip;
+		var volume = patch.control.volume, clip = patch.genome.adj_clip, wheel = patch.control.modWheel;
 		patch.control.volume = me.current.control.volume;
 		patch.genome.adj_clip = me.current.genome.adj_clip;
-		// `id` is the identity of the patch in the host, which changes with every write.
+		patch.control.modWheel = me.current.control.modWheel;
 		var same = samePatch(me.current, patch, { id: 1, modified: 1, name: 1, path: 1 });
 		patch.control.volume = volume;
 		patch.genome.adj_clip = clip;
+		patch.control.modWheel = wheel;
 		if (!same) { return false; }
 		var base = levelAndDrive(me.mix.volume, me.mix.clip, me.outputTrim, 0);
 		var basePre = calcPreSoftClipGain(base[1]), pre = calcPreSoftClipGain(clip);
@@ -598,6 +610,7 @@ if (!this.patchStack) {
 		me.userDrive = toDB(gain * pre / (baseGain * basePre));
 		me.current.control.volume = volume;
 		me.current.genome.adj_clip = clip;
+		me.current.control.modWheel = wheel;
 		return true;
 	}
 
@@ -717,6 +730,8 @@ if (!this.patchStack) {
 			}
 			applyLoudness(base, mix);
 		}
+		// A stack that is in Synplant already keeps the wheel where it is.
+		if (me.current && !me.borrowed && !me.outOfSync) { base.control.modWheel = getParam("modWheel"); }
 		me.current = base;
 	}
 
@@ -734,8 +749,8 @@ if (!this.patchStack) {
 			spread: me.spread, detune: me.detune,
 			stackPatchId: me.stackPatchId, stackSeedId: me.stackSeedId, file: file };
 	}
-	// Restore a snapshot into the live model and deterministically rebuild me.current so later scalar edits
-	// mutate the right object. Does NOT setElement: the host already holds the restored patch.
+	// Restore a snapshot into the live model and rebuild what later edits need: the placement and me.mix. Does
+	// NOT setElement: the host already holds the restored patch.
 	function restoreState(snap) {
 		for (var i = 0; i < SLOT_COUNT; ++i) { Object.assign(me.slots[i], snap.slots[i]); }
 		me.mainIndex = snap.mainIndex;
@@ -750,6 +765,8 @@ if (!this.patchStack) {
 		me.stackPatchId = snap.stackPatchId;
 		me.stackSeedId = snap.stackSeedId;
 		buildStack();
+		// A rebuilt layer can differ slightly from the one in Synplant, which would look like a change from outside.
+		if (me.current && !me.borrowed) { me.current = getElement("patch"); }
 		if (snap.file && me.current) {
 			me.current.path = snap.file.path;
 			me.current.name = snap.file.name;
@@ -1043,13 +1060,14 @@ if (!this.patchStack) {
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
 		// writeLive already stored that id in lastPatchId, so they match and no-op. An identity in our history
-		// restores its slot model, and a save or a change of only the level is taken over. With any other patch
-		// a panel without a stack of its own follows it, and one with a stack is out of sync until the user
-		// re-applies the stack or starts a new one from the patch.
+		// restores its slot model, and a save or a change of only the wheel or the level is taken over. With any
+		// other patch a panel without a stack of its own follows it, and one with a stack is out of sync until the
+		// user re-applies the stack or starts a new one from the patch.
 		refreshFromPatch: function() {
 			var id = getElementId("patch");
 			if (id === me.lastPatchId) { return; }
 			me.lastPatchId = id;
+			var wasKept = liveIsKept;
 			liveIsKept = true;
 			if (me.current && id === me.livePatchId) {
 				me.outOfSync = false;
@@ -1062,6 +1080,15 @@ if (!this.patchStack) {
 				return;
 			}
 			var patch = getElement("patch");
+			if (followWheel(patch)) {
+				// Synplant saves no undo step for the wheel, so undo cannot return to the position before this one.
+				if (!wasKept) { forgetHistory(me.livePatchId); }
+				me.livePatchId = id;
+				me.outOfSync = false;
+				recordHistory(id);
+				liveIsKept = false;
+				return;
+			}
 			if (me.current && patch.patchId === me.stackPatchId && !patch.modified) {
 				me.current.path = patch.path;
 				me.current.name = patch.name;
