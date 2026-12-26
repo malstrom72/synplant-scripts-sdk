@@ -219,6 +219,14 @@ autoexecs: {
 				font: @authorFont
 				text: "[var]@script.authors.@i[/var]"
 			}
+			{
+				type: "caption"
+				bounds: { @textX + 118, 30, @textRight - @textX - 118, 14 }
+				align: "middle right"
+				ellipsis: "right"
+				font: @authorFont
+				text: "[var]@script.layeredAuthors.@i[/var]"
+			}
 			// A click on the name opens the layer's patch menu.
 			{
 				type: "click"
@@ -230,7 +238,7 @@ autoexecs: {
 					metaExpandCaptions: false
 					items: @script.nameMenus.@i
 				}
-				hint: "Click to choose a patch for this layer"
+				hint: "[var]@script.nameHints.@i[/var]"
 			}
 			// A veil of the card colour dims the texts of a layer that is muted or empty.
 			{
@@ -399,7 +407,7 @@ autoexecs: {
 				rounded: { 6, 6 }
 				bounds: { 196, 229, 156, 26 }
 				action: "@script.useCurrent"
-				hint: "Drop the stack and start a new one with this patch as its first layer"
+				hint: "Start a new stack from this patch (uses one layer of a layered patch)"
 				mask: "click"
 				standard: { frame: "@buttonFrameColor", fill: "@buttonFillColor", font: @buttonFont }
 				down: { fill: "@buttonDownFillColor" }
