@@ -45,7 +45,6 @@
 @define smallFont={ ivgfont: "sans-serif", size: 11, color: "@mutedTextColor" }
 @define authorFont={ ivgfont: "sans-serif", size: 11, color: "@dimColor" }
 @define buttonFont={ ivgfont: "sans-serif", size: 12, color: "@textColor" }
-@define disabledButtonFont={ ivgfont: "sans-serif", size: 12, color: "@faintColor" }
 @define noticeFont={ ivgfont: "sans-serif", size: 14, color: "@textColor" }
 
 // Layout of a card. The badge and the link button share the column on the left, and the switch and the
@@ -220,6 +219,14 @@ autoexecs: {
 				font: @authorFont
 				text: "[var]@script.authors.@i[/var]"
 			}
+			{
+				type: "caption"
+				bounds: { @textX + 118, 30, @textRight - @textX - 118, 14 }
+				align: "middle right"
+				ellipsis: "right"
+				font: @authorFont
+				text: "[var]@script.layeredAuthors.@i[/var]"
+			}
 			// A click on the name opens the layer's patch menu.
 			{
 				type: "click"
@@ -231,7 +238,7 @@ autoexecs: {
 					metaExpandCaptions: false
 					items: @script.nameMenus.@i
 				}
-				hint: "Click to choose a patch for this layer"
+				hint: "[var]@script.nameHints.@i[/var]"
 			}
 			// A veil of the card colour dims the texts of a layer that is muted or empty.
 			{
@@ -355,7 +362,7 @@ autoexecs: {
 				type: "click"
 				bounds: { 0, 0, @windowWidth, @windowHeight }
 				action: "nop"
-				hint: "Patch Stack is out of sync with the patch - re-apply or start from this patch to resume editing"
+				hint: "" // keeps the hints of the controls beneath from popping up over the notice
 			}
 			{
 				type: "rectangle"
@@ -400,11 +407,10 @@ autoexecs: {
 				rounded: { 6, 6 }
 				bounds: { 196, 229, 156, 26 }
 				action: "@script.useCurrent"
-				hint: "Drop the stack and start a new one with this patch as its first layer"
+				hint: "Start a new stack from this patch (uses one layer of a layered patch)"
 				mask: "click"
 				standard: { frame: "@buttonFrameColor", fill: "@buttonFillColor", font: @buttonFont }
 				down: { fill: "@buttonDownFillColor" }
-				disabled: { frame: "@disabledFrameColor", fill: "@buttonFillColor", font: @disabledButtonFont }
 				caption: "Start from this patch"
 			}
 		}

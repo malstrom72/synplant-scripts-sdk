@@ -355,6 +355,11 @@ averages rather than tracing every tick.
   stable across incremental writes while editing the same conceptual patch so held notes can smooth
   instead of retriggering. Set `patch.modified = true` before writing a changed patch when the user
   should be prompted to save the result.
+- A patch cloned from a Synplant 1 patch inherits its `legacyMode`, and Synplant then offers an
+  "Upgrade Patch" button that clears `legacyMode` in the live patch. That is fine in itself, but a
+  script that keeps writing its own patch must handle it: build the patch with `legacyMode = false`,
+  or take the upgrade over into the script's own model. Do not report it as out of sync and then turn
+  compatibility mode back on when the user re-applies. Test with a Synplant 1 patch as the source.
 - Saving or refreshing patch metadata can produce a new `patch.identity` even when the live patch is
   still script-owned. A practical guard is to treat identity changes with the script's stable
   `patchId` and `modified === false` as save/metadata echoes: update cached name/path/identity and

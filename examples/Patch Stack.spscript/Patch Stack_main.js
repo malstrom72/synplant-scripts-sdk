@@ -597,16 +597,9 @@ if (!this.patchStack) {
 		return true;
 	}
 
-	// The patch that is loaded in Synplant can start a new stack, unless it is this panel's own stack.
-	var takeableId = null, takeable = false;
-	function canTakeLive() {
-		var id = getElementId("patch");
-		if (id !== takeableId) {
-			takeableId = id;
-			takeable = (me.stackPatchId == null || getElement("patch").patchId !== me.stackPatchId);
-		}
-		return takeable;
-	}
+	// An empty panel shows the patch that is loaded in Synplant, unless it is the silent stack this panel wrote
+	// when its last layer was cleared.
+	function canBorrowLive() { return me.stackPatchId == null || getElement("patch").patchId !== me.stackPatchId; }
 	// Empties the layers and gives the first one the patch that is loaded in Synplant. The layer remembers the
 	// file for its folder, but its patch must not carry the path: the stack is built from it, and saving the
 	// stack would then write over the file.
@@ -675,6 +668,8 @@ if (!this.patchStack) {
 			me.userDrive = 0;
 		}
 		me.mainPatch = me.slots[centerIndex].patch;
+		// A stack is a new Synplant 2 patch, also when its main layer is a Synplant 1 patch.
+		base.legacyMode = false;
 		base.control.bulbMode = paramValue("bulbMode", "layered");
 		base.control.wheelTarget = paramValue("wheelTarget", "growth -");
 		// The wheel shortens every branch here. A main patch that carries a raised wheel would leave the branches
@@ -899,23 +894,35 @@ if (!this.patchStack) {
 		// Keep unary + for the public Synplant/NuXJS runtime, where Math.round string coercion is unreliable.
 		get: function() { return Math.round((+me.slots[this.i].level) * 100) + "%"; },
 		set: function() { } });
-	// A patch name is shown as its title and its author. The views poll these texts, so each layer keeps its
-	// split until the name changes.
+	// The number of layers that sound in a patch. The graft uses the first of them.
+	function countLayers(patch) {
+		if (paramText("bulbMode", patch.control.bulbMode) !== "layered") { return 1; }
+		var count = 0;
+		for (var b = 0; b < BRANCH_COUNT; ++b) { if (patch.layers[b].enabled >= 0.5) { ++count; } }
+		return count;
+	}
+	// A patch name is shown as its title and its author. The views poll these texts, so each layer keeps them
+	// until its patch changes.
 	var labels = [ ];
 	function labelOf(index) {
-		var name = me.slots[index].name;
-		if (!labels[index] || labels[index].name !== name) {
-			var author = /\[([^\]]*)\]\s*$/.exec(name);
-			var title = titleOf(name);
-			labels[index] = { name: name, title: (title !== "" ? title : name), author: (author ? author[1] : "") };
+		var slot = me.slots[index];
+		if (!labels[index] || labels[index].patch !== slot.patch) {
+			var author = /\[([^\]]*)\]\s*$/.exec(slot.name);
+			var title = titleOf(slot.name);
+			labels[index] = { patch: slot.patch, title: (title !== "" ? title : slot.name),
+				author: (author ? author[1] : ""), layers: countLayers(slot.patch) };
 		}
 		return labels[index];
 	}
+	function isLayered(index) { return !!me.slots[index].patch && labelOf(index).layers > 1; }
 	var NameVar = createClass({ constructor: function(i) { this.i = i; },
 		get: function() { return me.slots[this.i].patch ? labelOf(this.i).title : "Empty"; },
 		set: function() { } });
-	var AuthorVar = createClass({ constructor: function(i) { this.i = i; },
-		get: function() { return me.slots[this.i].patch ? labelOf(this.i).author : ""; },
+	// The author has less room on the card of a layered patch, so there is one view for each kind of patch.
+	var AuthorVar = createClass({ constructor: function(i, layered) { this.i = i; this.layered = layered; },
+		get: function() {
+			return (me.slots[this.i].patch && isLayered(this.i) === this.layered) ? labelOf(this.i).author : "";
+		},
 		set: function() { } });
 	// "1" while the layer is live, for the drawings, and "true" while it is not, for the veil that dims it.
 	var LiveVar = createClass({ constructor: function(i) { this.i = i; },
@@ -931,15 +938,31 @@ if (!this.patchStack) {
 	var AnyLiveVar = createClass({
 		get: function() { return (activeIndices().length > 0) ? "1" : "0"; },
 		set: function() { } });
+	function positionText(index) {
+		if (!me.slots[index].enabled) { return "muted"; }
+		switch (me.slots[index].branchIndex) {
+			case CENTER_BRANCH: return "center";
+			case SIDE_BRANCHES[0]: return "hard left";
+			case SIDE_BRANCHES[1]: return "hard right";
+		}
+		return "";
+	}
+	// A layered patch that is only shown still plays all its layers in Synplant.
 	var PositionVar = createClass({ constructor: function(i) { this.i = i; },
 		get: function() {
 			if (!me.slots[this.i].patch) { return "Open a patch or roll the dice"; }
-			if (!me.slots[this.i].enabled) { return "muted"; }
-			var bi = me.slots[this.i].branchIndex;
-			if (bi === CENTER_BRANCH) { return "center"; }
-			if (bi === SIDE_BRANCHES[0]) { return "hard left"; }
-			if (bi === SIDE_BRANCHES[1]) { return "hard right"; }
-			return "";
+			if (!isLayered(this.i)) { return positionText(this.i); }
+			var layers = labelOf(this.i).layers;
+			return me.borrowed ? "plays all " + layers + " layers"
+					: positionText(this.i) + " \u00b7 1 of " + layers + " layers";
+		},
+		set: function() { } });
+	var NameHintVar = createClass({ constructor: function(i) { this.i = i; },
+		get: function() {
+			if (!isLayered(this.i)) { return "Click to choose a patch for this layer"; }
+			var layers = labelOf(this.i).layers;
+			return me.borrowed ? "All " + layers + " layers play until you change something, then only the first"
+					: "Has " + layers + " layers, only the first is used - click to choose another patch";
 		},
 		set: function() { } });
 	var SpreadVar = createClass({ constructor: function() { this.savedUndo = false; },
@@ -1012,7 +1035,7 @@ if (!this.patchStack) {
 				setCushyVariable(NOTICE_PREF_KEY, "true");
 			}
 			var shown = (me.borrowed && getElementId("patch") === me.livePatchId);
-			if (followsLive() && !shown && canTakeLive()) { borrowLivePatch(); }
+			if (followsLive() && !shown && canBorrowLive()) { borrowLivePatch(); }
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
 		// writeLive already stored that id in lastPatchId, so they match and no-op. An identity in our history
@@ -1052,7 +1075,7 @@ if (!this.patchStack) {
 				return;
 			}
 			// A panel without a stack of its own has nothing to lose, so it follows the patch the user loads.
-			if (followsLive() && canTakeLive()) { borrowLivePatch(); return; }
+			if (followsLive() && canBorrowLive()) { borrowLivePatch(); return; }
 			if (me.current) { me.outOfSync = true; }
 		},
 
@@ -1141,14 +1164,11 @@ if (!this.patchStack) {
 		},
 
 		// Starts a new stack from the patch that is loaded in Synplant, from the out-of-sync notice in place of
-		// Re-apply.
-		useCurrent: {
-			execute: function() {
-				if (!canTakeLive()) { return; }
-				takeLivePatch();
-				commit("Patch Stack: start from patch");
-			},
-			enabled: function() { return canTakeLive(); }
+		// Re-apply. It may be a stack of this panel that was changed in Synplant, of which the layer then plays one
+		// branch.
+		useCurrent: function() {
+			takeLivePatch();
+			commit("Patch Stack: start from patch");
 		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
@@ -1173,7 +1193,9 @@ if (!this.patchStack) {
 		transposes: [ new TransposeVar(0), new TransposeVar(1), new TransposeVar(2) ],
 		transposeTexts: [ new TransposeTextVar(0), new TransposeTextVar(1), new TransposeTextVar(2) ],
 		names: [ new NameVar(0), new NameVar(1), new NameVar(2) ],
-		authors: [ new AuthorVar(0), new AuthorVar(1), new AuthorVar(2) ],
+		nameHints: [ new NameHintVar(0), new NameHintVar(1), new NameHintVar(2) ],
+		authors: [ new AuthorVar(0, false), new AuthorVar(1, false), new AuthorVar(2, false) ],
+		layeredAuthors: [ new AuthorVar(0, true), new AuthorVar(1, true), new AuthorVar(2, true) ],
 		nameMenus: [ new NameMenuVar(0), new NameMenuVar(1), new NameMenuVar(2) ],
 		lives: [ new LiveVar(0), new LiveVar(1), new LiveVar(2) ],
 		dimmed: [ new DimmedVar(0), new DimmedVar(1), new DimmedVar(2) ],
