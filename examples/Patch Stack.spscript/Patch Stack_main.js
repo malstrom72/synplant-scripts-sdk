@@ -218,12 +218,16 @@ if (!this.patchStack) {
 		}
 		sourceGenome.rvb_mix = clamp(sourceWetAmount, 0, 1);
 
-		var explicit = [ ];
+		var explicit = [ ], allZero = true;
 		for (var i = GROWABLE_GENE_COUNT; --i >= 0;) {
 			var name = GENES[i].NAME;
 			var v = (sourceGenome[name] - targetGenome[name]) / targetLength;
 			explicit[i] = (Math.abs(v) < 1e-6 ? 0 : v);
+			allZero = (allZero && explicit[i] === 0);
 		}
+		// Synplant 2.0.2 cannot open a saved patch with a morph of only zeros, so one gene gets a slope too small
+		// to hear.
+		if (allZero) { explicit[0] = 1e-6; }
 		var targetBranch = targetPatch.branches[branchIndex];
 		targetBranch.explicit = explicit;
 		targetBranch.id = sourceBranch.id;
