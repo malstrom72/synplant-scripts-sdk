@@ -285,59 +285,22 @@ if (!this.patchStack) {
 	}
 
 	// --- patch menu ---------------------------------------------------------------------------
-	// A click on a layer's name opens a menu: the patches in the folder of the layer's patch, then the factory
-	// patches, then the file browser. A layer without a folder gets the factory patches at once. A folder is an
-	// item that opens a menu of its own in place of the first. Each patch item carries the layer and the path in
-	// one text, "<layer>:<path>". MENU_LIMIT keeps one menu within what the host can show.
-	var MENU_LIMIT = 400, MENU_DEPTH = 3;
-	var MENU_OPTIONS = { shortcuts: false, metaExpandCaptions: false };
-	function byName(a, b) { return a.name.toUpperCase().localeCompare(b.name.toUpperCase()); }
-	function menuEntries(index, folder, depth) {
-		var slash = (folder.charAt(folder.length - 1) === DIR_SLASH ? "" : DIR_SLASH);
-		var entries = [ ], i;
-		if (depth > 0) {
-			var folders = dir(folder, "/");
-			folders.sort(byName);
-			for (i = 0; i < folders.length; ++i) {
-				var items = menuEntries(index, folder + slash + folders[i].name, depth - 1);
-				if (items.length > 0) {
-					entries.push([ folders[i].name, "popup", Object.assign({ items: items }, MENU_OPTIONS) ]);
-				}
-			}
+	// A click on a layer's name opens a menu: the patches in the folder of the layer's patch, then the file
+	// browser. Each patch item carries the layer and the path in one text, "<layer>:<path>". MENU_LIMIT keeps the
+	// menu within what the host can show.
+	var MENU_LIMIT = 400;
+	function patchMenu(index) {
+		var paths = [ ], entries = [ ];
+		try {
+			paths = listPatches(me.slots[index].dir);
+		} catch (e) {
+			// The folder is gone, or the user did not let the script list it.
 		}
-		var paths = listPatches(folder);
-		for (i = 0; i < paths.length && i < MENU_LIMIT; ++i) {
+		for (var i = 0; i < paths.length && i < MENU_LIMIT; ++i) {
 			entries.push([ splitPath(paths[i])[1], "patchStack.slotPick", index + ":" + paths[i] ]);
 		}
-		return entries;
-	}
-	// The factory folder, or the one folder in it when that is all it holds, as Synplant 2 installs it.
-	function factoryEntries(index) {
-		var folder = DIRS.PATCHES + "Synplant Patches";
-		var folders = dir(folder, "/");
-		if (folders.length === 1 && listPatches(folder).length === 0) { folder += DIR_SLASH + folders[0].name; }
-		return menuEntries(index, folder, MENU_DEPTH);
-	}
-	function patchMenu(index) {
-		function attempt(list, a, b, c) {
-			try {
-				return list(a, b, c);
-			} catch (e) {
-				return [ ];
-			}
-		}
-		var folder = me.slots[index].dir;
-		var own = (folder ? attempt(menuEntries, index, folder, 0) : [ ]);
-		var factory = attempt(factoryEntries, index);
-		var groups = [ ];
-		if (own.length > 0) { groups.push(composeNumbstrict(own, false, false)); }
-		if (factory.length > 0) {
-			groups.push(own.length === 0 ? composeNumbstrict(factory, false, false)
-					: composeNumbstrict([ [ translate("Factory Patches"), "popup",
-					Object.assign({ items: factory }, MENU_OPTIONS) ] ], false, false));
-		}
-		groups.push("{ " + composeNumbstrict(translate("Open Patch...")) + ', "patchStack.slotOpen", ' + index + " }");
-		return "{ " + groups.join(", -, ") + " }";
+		var open = "{ " + composeNumbstrict(translate("Open Patch...")) + ', "patchStack.slotOpen", ' + index + " }";
+		return "{ " + (entries.length > 0 ? composeNumbstrict(entries, false, false) + ", -, " : "") + open + " }";
 	}
 	// The layer and the path of a patch item. The host hands an item's text over in quotes.
 	function pickOf(params) {
