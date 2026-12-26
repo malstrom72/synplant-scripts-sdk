@@ -227,7 +227,9 @@ if (!this.patchStack) {
 		}
 		// Synplant 2.0.2 cannot open a saved patch with a morph of only zeros, so one gene gets a slope too small
 		// to hear.
-		if (allZero) { explicit[0] = 1e-6; }
+		if (allZero) {
+			explicit[0] = 1e-6;
+		}
 		var targetBranch = targetPatch.branches[branchIndex];
 		targetBranch.explicit = explicit;
 		targetBranch.id = sourceBranch.id;
@@ -579,11 +581,15 @@ if (!this.patchStack) {
 	// The mod wheel is played and not edited: a patch that differs from the stack only in its wheel is still the
 	// stack. Takes over the position of the wheel, or returns false for any other patch.
 	function followWheel(patch) {
-		if (!me.current || patch.control.modWheel === me.current.control.modWheel) { return false; }
+		if (!me.current || patch.control.modWheel === me.current.control.modWheel) {
+			return false;
+		}
 		var wheel = me.current.control.modWheel;
 		me.current.control.modWheel = patch.control.modWheel;
 		// `id` is the identity of the patch in the host, which changes with every write.
-		if (samePatch(me.current, patch, { id: 1, modified: 1 })) { return true; }
+		if (samePatch(me.current, patch, { id: 1, modified: 1 })) {
+			return true;
+		}
 		me.current.control.modWheel = wheel;
 		return false;
 	}
@@ -731,7 +737,9 @@ if (!this.patchStack) {
 			applyLoudness(base, mix);
 		}
 		// A stack that is in Synplant already keeps the wheel where it is.
-		if (me.current && !me.borrowed && !me.outOfSync) { base.control.modWheel = getParam("modWheel"); }
+		if (me.current && !me.borrowed && !me.outOfSync) {
+			base.control.modWheel = getParam("modWheel");
+		}
 		me.current = base;
 	}
 
@@ -766,7 +774,9 @@ if (!this.patchStack) {
 		me.stackSeedId = snap.stackSeedId;
 		buildStack();
 		// A rebuilt layer can differ slightly from the one in Synplant, which would look like a change from outside.
-		if (me.current && !me.borrowed) { me.current = getElement("patch"); }
+		if (me.current && !me.borrowed) {
+			me.current = getElement("patch");
+		}
 		if (snap.file && me.current) {
 			me.current.path = snap.file.path;
 			me.current.name = snap.file.name;
@@ -1082,7 +1092,9 @@ if (!this.patchStack) {
 			var patch = getElement("patch");
 			if (followWheel(patch)) {
 				// Synplant saves no undo step for the wheel, so undo cannot return to the position before this one.
-				if (!wasKept) { forgetHistory(me.livePatchId); }
+				if (!wasKept) {
+					forgetHistory(me.livePatchId);
+				}
 				me.livePatchId = id;
 				me.outOfSync = false;
 				recordHistory(id);
