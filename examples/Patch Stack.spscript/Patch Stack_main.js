@@ -597,16 +597,9 @@ if (!this.patchStack) {
 		return true;
 	}
 
-	// The patch that is loaded in Synplant can start a new stack, unless it is this panel's own stack.
-	var takeableId = null, takeable = false;
-	function canTakeLive() {
-		var id = getElementId("patch");
-		if (id !== takeableId) {
-			takeableId = id;
-			takeable = (me.stackPatchId == null || getElement("patch").patchId !== me.stackPatchId);
-		}
-		return takeable;
-	}
+	// An empty panel shows the patch that is loaded in Synplant, unless it is the silent stack this panel wrote
+	// when its last layer was cleared.
+	function canBorrowLive() { return me.stackPatchId == null || getElement("patch").patchId !== me.stackPatchId; }
 	// Empties the layers and gives the first one the patch that is loaded in Synplant. The layer remembers the
 	// file for its folder, but its patch must not carry the path: the stack is built from it, and saving the
 	// stack would then write over the file.
@@ -675,6 +668,8 @@ if (!this.patchStack) {
 			me.userDrive = 0;
 		}
 		me.mainPatch = me.slots[centerIndex].patch;
+		// A stack is a new Synplant 2 patch, also when its main layer is a Synplant 1 patch.
+		base.legacyMode = false;
 		base.control.bulbMode = paramValue("bulbMode", "layered");
 		base.control.wheelTarget = paramValue("wheelTarget", "growth -");
 		// The wheel shortens every branch here. A main patch that carries a raised wheel would leave the branches
@@ -1012,7 +1007,7 @@ if (!this.patchStack) {
 				setCushyVariable(NOTICE_PREF_KEY, "true");
 			}
 			var shown = (me.borrowed && getElementId("patch") === me.livePatchId);
-			if (followsLive() && !shown && canTakeLive()) { borrowLivePatch(); }
+			if (followsLive() && !shown && canBorrowLive()) { borrowLivePatch(); }
 		},
 		// Fires on `onChanged: patch.identity`. Our own setElement writes echo back through here, but
 		// writeLive already stored that id in lastPatchId, so they match and no-op. An identity in our history
@@ -1052,7 +1047,7 @@ if (!this.patchStack) {
 				return;
 			}
 			// A panel without a stack of its own has nothing to lose, so it follows the patch the user loads.
-			if (followsLive() && canTakeLive()) { borrowLivePatch(); return; }
+			if (followsLive() && canBorrowLive()) { borrowLivePatch(); return; }
 			if (me.current) { me.outOfSync = true; }
 		},
 
@@ -1141,14 +1136,11 @@ if (!this.patchStack) {
 		},
 
 		// Starts a new stack from the patch that is loaded in Synplant, from the out-of-sync notice in place of
-		// Re-apply.
-		useCurrent: {
-			execute: function() {
-				if (!canTakeLive()) { return; }
-				takeLivePatch();
-				commit("Patch Stack: start from patch");
-			},
-			enabled: function() { return canTakeLive(); }
+		// Re-apply. It may be a stack of this panel that was changed in Synplant, of which the layer then plays one
+		// branch.
+		useCurrent: function() {
+			takeLivePatch();
+			commit("Patch Stack: start from patch");
 		},
 
 		// Out-of-sync recovery: rebuild the stack from the current slots and overwrite the live patch,
